@@ -75,10 +75,10 @@ class FileAlreadyExistsException :  System.IO.IOException {
     }
 }
 
-Class GCBitConverter {
+class GCBitConverter {
     static [uint32]ReadUInt32BigEndian([byte[]]$source) {       
         if ($source.count -ne 4) {
-            Throw 'Source Byte Array must contain exact 4 bytes!'
+            throw 'Source Byte Array must contain exact 4 bytes!'
         }
         [byte[]]$value = $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
@@ -96,7 +96,7 @@ Class GCBitConverter {
 
     static [uint32]ReadUInt24BigEndian([byte[]]$source) {       
         if ($source.count -ne 3) {
-            Throw 'Source Byte Array must contain exact 3 bytes!'
+            throw 'Source Byte Array must contain exact 3 bytes!'
         }
         [Byte[]]$value = [byte[]]::new(1) + $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
@@ -106,7 +106,7 @@ Class GCBitConverter {
     }
     static [byte[]]WriteUInt24BigEndian([uint32]$source) {
         if ($source -gt 16777215) {
-            Throw 'Source exceeds the maximum value of 16777215!'
+            throw 'Source exceeds the maximum value of 16777215!'
         }
         $value = [System.BitConverter]::GetBytes($source)
         if ([System.BitConverter]::IsLittleEndian) {
@@ -230,7 +230,7 @@ class DiscHeader {
         [void]$Stream.Read($buffer, 0, 1088)
         $Magic = [byte[]]@(0xc2, 0x33, 0x9f, 0x3d)
         if ((Compare-Object $buffer[0x001c..0x001f] $Magic)) {
-            Throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some ungodly reason."
+            throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some ungodly reason."
         }
         $Disc = [DiscHeader]$buffer
         $Disc.FileStream = $Stream
@@ -304,7 +304,7 @@ class TGCHeader {
         [void]$Stream.Seek($FileOffset, 0)
         [void]$Stream.Read($buffer, 0, 0x38)
         if ((Compare-Object $buffer[0x0000..0x0003] $Magic)) {
-            Throw "This doesn't seem to be a TGC file! Or wrong endianess for some ungodly reason.`nIf you are sure this a valid file, this is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
+            throw "This doesn't seem to be a TGC file! Or wrong endianess for some ungodly reason.`nIf you are sure this a valid file, this is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
         }
         $header = [TGCHeader]$buffer
         $header.OwnOffset = $FileOffset
@@ -428,7 +428,7 @@ class FSEntry {
         $FSTStringTable = [byte[]]::new($StringTableSize)
         [void]$Stream.Read($FSTStringTable, 0, $FSTStringTable.Count)
 
-        $FST = $FST | & { Process {
+        $FST = $FST | & { process {
 
                 $name = & {
                     $i = $_.NameOffsetIntoStringTable
@@ -440,7 +440,7 @@ class FSEntry {
                 $_.Name = [System.Text.Encoding]::GetEncoding(932).GetString($name) 
                 $_  
        
-            } } | Group-Object ParentDirIndex | & { Process {
+            } } | Group-Object ParentDirIndex | & { process {
                 # 2nd Pass: Add Paths
                 [System.Collections.ArrayList]$path = @('/')
                 $parent = $_.Group[0]
@@ -451,10 +451,10 @@ class FSEntry {
                 }
                 $_.Group.ForEach('RelativePath', -join $Path)
                 $_.Group  # ungroup things again
-            } } | & { Process {
+            } } | & { process {
                 # 3rd Pass: Read any TGC
                 
-                $_ | & { Process {
+                $_ | & { process {
                         if ($_.Name -match '\.tgc$') {
                             [TGC]$_
                         }
@@ -669,7 +669,7 @@ class TGC : FileEntry {
 
     [FSEntry[]]GetAllEntries() {
         $Files = & {
-            ForEach ($Entry in $this.Entries) {
+            foreach ($Entry in $this.Entries) {
                 $Entry
                 if ($Entry -is [TGC]) {
                     $Entry.GetAllEntries()
@@ -734,7 +734,7 @@ class Disc {
 
     [FSEntry[]]GetAllEntries() {
         $Files = & {
-            ForEach ($Entry in $this.Entries) {
+            foreach ($Entry in $this.Entries) {
                 $Entry
                 if ($Entry -is [TGC]) {
                     $Entry.GetAllEntries()
