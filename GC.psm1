@@ -521,48 +521,63 @@ class FileEntry : FSEntry {
     }
 
     [System.IO.FileInfo]WriteFile([String]$fileOut, [bool]$force) {
-        $prevDir = [System.IO.Directory]::GetCurrentDirectory()
-        [System.IO.Directory]::SetCurrentDirectory((Get-Location))
-     
-        if ((Test-Path -LiteralPath $fileOut -PathType Leaf)) {
-            if (!$force) {
-                Throw [FileAlreadyExistsException]::new($fileOut)
-            }
+        if (-not [System.IO.Path]::IsPathRooted($fileOut)) {
+            $fileOut = Join-Path (Get-Location).ProviderPath $fileOut
         }
+        $fullPath = [System.IO.Path]::GetFullPath($fileOut)
+        $tmpPath = $fullPath + '.part'
+
+        if (!$force -and (Test-Path -LiteralPath $fullPath -PathType Leaf)) {
+            throw [FileAlreadyExistsException]::new($fullPath)
+        }
+
+        [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($fullPath))
+
         $WasClosed = $false
         if (!$this.FileStream.CanRead) {
             $WasClosed = $true
             $this.FileStream = [System.IO.File]::OpenRead($this.FileStream.Name)
         }
-        $destination = [System.IO.Path]::GetDirectoryName($fileOut)
-        if ($destination) {
-            if (!(Test-Path -LiteralPath $destination -PathType Container)) {
-                New-Item $destination -ItemType Directory | Out-Null
+
+        $write = $null
+        $success = $false
+        try {
+            $write = [System.IO.File]::Open($tmpPath, 'Create', 'Write')
+
+            $buffer = [byte[]]::new(131072)
+            $remaining = [int64]$this.Size
+            [void]$this.FileStream.Seek($this.FileOffset, 'Begin')
+
+            while ($remaining -gt 0) {
+                $toRead = [int][Math]::Min($buffer.Length, $remaining)
+                $n = $this.FileStream.Read($buffer, 0, $toRead)
+                if ($n -le 0) {
+                    throw [System.IO.EndOfStreamException]::new("Unexpected end of image while reading '$($this.FullName)'. The image may be truncated.")
+                }
+                $write.Write($buffer, 0, $n)
+                $remaining -= $n
             }
-        }
-        $write = [System.IO.File]::Open($fileOut, 'Create')
-        $buffer = [byte[]]::new(131072)
-        $BytesToRead = $this.Size
-        [void]$this.FileStream.Seek($this.FileOffset, 0)
-        while ($BytesToRead -gt 0) {
-            if ($BytesToRead -lt $buffer.Count) {
-                $n = $this.FileStream.Read($buffer, 0, $BytesToRead)
-                [void]$write.Write($buffer, 0, $BytesToRead)
+
+            $write.Dispose()
+            $write = $null
+
+            if ([System.IO.File]::Exists($fullPath)) {
+                [System.IO.File]::Replace($tmpPath, $fullPath, [NullString]::Value)
             }
             else {
-                $n = $this.FileStream.Read($buffer, 0, $buffer.Count)
-                [void]$write.Write($buffer, 0, $buffer.Count)
+                [System.IO.File]::Move($tmpPath, $fullPath)
             }
-            if ($n -eq 0) { break }
-            $BytesToRead = $BytesToRead - $n
+            $success = $true
         }
-        $write.Dispose()
-        if ($WasClosed) {
-            $this.FileStream.Dispose()
+        finally {
+            if ($write) { $write.Dispose() }
+            if ($WasClosed) { $this.FileStream.Dispose() }
+
+            if (!$success) {
+                try { [System.IO.File]::Delete($tmpPath) } catch { }
+            }
         }
-        $WrittenFile = [System.IO.FileInfo]$fileOut
-        [System.IO.Directory]::SetCurrentDirectory($prevDir)
-        return $WrittenFile
+        return [System.IO.FileInfo]$fullPath
     }
 
 }
