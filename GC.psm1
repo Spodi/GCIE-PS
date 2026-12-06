@@ -660,7 +660,7 @@ class TGC : FileEntry {
         $this.Entries = [FSEntry]::read($this.Header)
 
         if ($WasClosed) {
-            $this.FileStream.Dispose()
+            $Header.FileStream.Dispose()
         }
     }
 
@@ -717,7 +717,7 @@ class Disc {
         $WasClosed = $false
         if (!$Stream.CanRead) {
             $WasClosed = $true
-            $Stream = [System.IO.File]::OpenRead($Stream)
+            $Stream = [System.IO.File]::OpenRead($Stream.Name)
         }
 
         $this.Header = [DiscHeader]::read($Stream)
@@ -739,7 +739,7 @@ class Disc {
         $this.Entries = [FSEntry]::read($this.Header)
 
         if ($WasClosed) {
-            $this.FileStream.Dispose()
+            $Header.FileStream.Dispose()
         }
     }
 
