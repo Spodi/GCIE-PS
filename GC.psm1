@@ -435,7 +435,11 @@ class FSEntry {
         # 1st Pass: Getting the names from the String-Table
         # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same. 
 
-        $StringTableSize = $FSTSize - ($FSTOffset - $Stream.Position)
+        $entryTableSize = $Stream.Position - $FSTOffset
+        if ($FSTSize -le $entryTableSize) {
+            throw "Invalid FST: According to the header the FST is $FSTSize bytes, but its entry table already uses $entryTableSize bytes. There is no more room for file names!"
+        }
+        $StringTableSize = [int][Math]::Min($FSTSize - $entryTableSize, $Stream.Length - $Stream.Position)
         $FSTStringTable = [byte[]]::new($StringTableSize)
         [void]$Stream.Read($FSTStringTable, 0, $FSTStringTable.Count)
 
