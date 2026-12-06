@@ -225,9 +225,12 @@ class DiscHeader {
             $WasClosed = $true
             $Stream = [System.IO.File]::OpenRead($Stream.Name)
         }
-        $buffer = [byte[]]::new(1088)
+        $buffer = [byte[]]::new(0x440)
         [void]$Stream.Seek(0, 0)
-        [void]$Stream.Read($buffer, 0, 1088)
+        $read = $Stream.Read($buffer, 0, 0x440)
+        if ($read -lt 0x440) {
+            throw 'Unexpected end of file while reading the disc header. The image may be truncated.'
+        }
         $Magic = [byte[]]@(0xc2, 0x33, 0x9f, 0x3d)
         if (($buffer[0x001c..0x001f] -join ',') -ne ($Magic -join ',')) {
             throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some reason."
@@ -405,7 +408,7 @@ class FSEntry {
         [void]$Stream.Seek($FSTOffset, 0)
         $read = $Stream.Read($buffer, 0, 0xC)
         if ($read -lt 0xC) {
-            throw 'Unexpected end of file while reading the disc header. The image may be truncated.'
+            throw 'Unexpected end of file while reading the file system table. The image may be truncated.'
         }
         $root = [RootEntry]$buffer
         $dirStack = [System.Collections.Generic.Stack[object]]::new()
@@ -477,7 +480,7 @@ class FSEntry {
                 
                 $_ | & { process {
                         if ($_.Name -match '\.tgc$') {
-                            $entry = $_    # in catch ist $_ der ErrorRecord
+                            $entry = $_    # in catch $_ is the ErrorRecord
                             try { [TGC]$_ }
                             catch {
                                 $inner = $_.Exception
