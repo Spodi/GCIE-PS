@@ -230,7 +230,7 @@ class DiscHeader {
         [void]$Stream.Read($buffer, 0, 1088)
         $Magic = [byte[]]@(0xc2, 0x33, 0x9f, 0x3d)
         if (($buffer[0x001c..0x001f] -join ',') -ne ($Magic -join ',')) {
-            throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some ungodly reason."
+            throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some reason."
         }
         $Disc = [DiscHeader]$buffer
         $Disc.FileStream = $Stream
@@ -302,9 +302,12 @@ class TGCHeader {
         $buffer = [byte[]]::new(0x38)
 
         [void]$Stream.Seek($FileOffset, 0)
-        [void]$Stream.Read($buffer, 0, 0x38)
+        $read = $Stream.Read($buffer, 0, 0x38)
+        if ($read -lt 0x38) {
+            throw "Unexpected end of image while reading the TGC header at offset $FileOffset. The image may be truncated."
+        }
         if (($buffer[0x0000..0x0003] -join ',') -ne ($Magic -join ',')) {
-            throw "This doesn't seem to be a TGC file! Or wrong endianess for some ungodly reason.`nIf you are sure this a valid file, this is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
+            throw "This doesn't seem to be a TGC file! Or wrong endianess for some reason.`nIf you are sure this a valid file, this is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
         }
         $header = [TGCHeader]$buffer
         $header.OwnOffset = $FileOffset
@@ -400,7 +403,10 @@ class FSEntry {
         
         $buffer = [byte[]]::new(0x0C)
         [void]$Stream.Seek($FSTOffset, 0)
-        [void]$Stream.Read($buffer, 0, 0xC)
+        $read = $Stream.Read($buffer, 0, 0xC)
+        if ($read -lt 0xC) {
+            throw 'Unexpected end of file while reading the disc header. The image may be truncated.'
+        }
         $root = [RootEntry]$buffer
         $dirStack = [System.Collections.Generic.Stack[object]]::new()
 
@@ -471,7 +477,14 @@ class FSEntry {
                 
                 $_ | & { process {
                         if ($_.Name -match '\.tgc$') {
-                            [TGC]$_
+                            $entry = $_    # in catch ist $_ der ErrorRecord
+                            try { [TGC]$_ }
+                            catch {
+                                $inner = $_.Exception
+                                while ($inner.InnerException) { $inner = $inner.InnerException }
+                                $entry.LoadError = $inner.Message
+                                $entry
+                            }
                         }
                         else {
                             $_
@@ -524,6 +537,7 @@ class FileEntry : FSEntry {
     [uint32] $FileOffset
     [int32] $TGCOffsetShift
     [uint32] $Size
+    [string] $LoadError
 
     FileEntry() {}
 
