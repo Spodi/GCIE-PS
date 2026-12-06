@@ -406,3 +406,4 @@ GitHub_RateLimits.json
 *.zip
 FileList.before.json
 FileList.json
+*.part

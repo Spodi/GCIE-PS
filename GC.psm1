@@ -436,7 +436,7 @@ class FSEntry {
         # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same. 
 
         $entryTableSize = $Stream.Position - $FSTOffset
-        if ($FSTSize -le $entryTableSize) {
+        if ($FSTSize -lt $entryTableSize) {
             throw "Invalid FST: According to the header the FST is $FSTSize bytes, but its entry table already uses $entryTableSize bytes. There is no more room for file names!"
         }
         $StringTableSize = [int][Math]::Min($FSTSize - $entryTableSize, $Stream.Length - $Stream.Position)
