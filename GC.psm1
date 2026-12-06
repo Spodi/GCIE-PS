@@ -479,7 +479,7 @@ class FSEntry {
                 # 3rd Pass: Read any TGC
                 
                 $_ | & { process {
-                        if ($_.Name -match '\.tgc$') {
+                        if ($_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
                             $entry = $_    # in catch $_ is the ErrorRecord
                             try { [TGC]$_ }
                             catch {
