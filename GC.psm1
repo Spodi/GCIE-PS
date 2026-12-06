@@ -402,23 +402,34 @@ class FSEntry {
         [void]$Stream.Seek($FSTOffset, 0)
         [void]$Stream.Read($buffer, 0, 0xC)
         $root = [RootEntry]$buffer
-        $lastFolder = 0
+        $dirStack = [System.Collections.Generic.Stack[object]]::new()
+
         $FST = & { for ($i = 1; $i -lt ($root.EntryCount); $i++) {
-                [void]$Stream.Read($buffer, 0, 0xC)
+                if ($Stream.Read($buffer, 0, 0xC) -ne 0xC) {
+                    throw 'Unexpected end of file while reading the file system table.'
+                }
+
+                while ($dirStack.Count -gt 0 -and $i -ge $dirStack.Peek().Next) {
+                    [void]$dirStack.Pop()
+                }
+
                 if ([FSEntryType]$buffer[0] -eq 'Directory') {
-                    $lastFolder = $i
-                    $Entry = [DirectoryEntry]$buffer   
+                    $Entry = [DirectoryEntry]$buffer
+                    $dirStack.Push([PSCustomObject]@{
+                            Index = $i
+                            Next  = $Entry.NextDirIndex
+                        })
                 }
                 else {
                     $Entry = [FileEntry]$buffer
-                    $Entry.ParentDirIndex = $lastFolder
+                    $Entry.ParentDirIndex = if ($dirStack.Count -gt 0) { $dirStack.Peek().Index } else { 0 }
                     $Entry.TGCOffsetShift = $TGCOffsetShift
                 }
                 $Entry.Index = $i
                 $Entry.ParentFile = $ParentFile
                 $Entry.FileStream = $Stream
                 $Entry
-            } 
+            }
         }
 
         # 1st Pass: Getting the names from the String-Table

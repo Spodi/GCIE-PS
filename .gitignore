@@ -403,3 +403,6 @@ FodyWeavers.xsd
 *.z64
 HMHashes.json
 GitHub_RateLimits.json
+*.zip
+FileList.before.json
+FileList.json
