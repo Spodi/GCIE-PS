@@ -199,7 +199,7 @@ class DiscHeader {
         foreach ($Property in $Properties.Keys) {
             $this.$Property = $Properties.$Property
         } 
-        if ($null -eq $this.RawData) {
+        if ($null -eq $this.GameCode) {
             $this.GameCode = [GameCode]::new()
         }
     }
