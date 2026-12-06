@@ -672,7 +672,7 @@ class TGC : FileEntry {
         }
 
         $this.Header = [TGCHeader]::read($FSEntry)
-        foreach ($Property in ($FSEntry | Get-Member -MemberType Property)) {
+        foreach ($Property in ($FSEntry | Get-Member -Force -MemberType Property)) {
             $this.($Property.Name) = $FSEntry.($Property.Name)
         }
         $this.Entries = [FSEntry]::read($this.Header, $FSEntry)
