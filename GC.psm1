@@ -229,7 +229,7 @@ class DiscHeader {
         [void]$Stream.Seek(0, 0)
         [void]$Stream.Read($buffer, 0, 1088)
         $Magic = [byte[]]@(0xc2, 0x33, 0x9f, 0x3d)
-        if ((Compare-Object $buffer[0x001c..0x001f] $Magic)) {
+        if (($buffer[0x001c..0x001f] -join ',') -ne ($Magic -join ',')) {
             throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some ungodly reason."
         }
         $Disc = [DiscHeader]$buffer
@@ -303,7 +303,7 @@ class TGCHeader {
 
         [void]$Stream.Seek($FileOffset, 0)
         [void]$Stream.Read($buffer, 0, 0x38)
-        if ((Compare-Object $buffer[0x0000..0x0003] $Magic)) {
+        if (($buffer[0x0000..0x0003] -join ',') -ne ($Magic -join ',')) {
             throw "This doesn't seem to be a TGC file! Or wrong endianess for some ungodly reason.`nIf you are sure this a valid file, this is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
         }
         $header = [TGCHeader]$buffer
