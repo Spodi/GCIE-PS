@@ -116,6 +116,27 @@ class GCBitConverter {
     }
 }
 
+# Stream handling used by all classes in this module:
+#  - Methods that take a PATH open the image themselves (once) and close it again.
+#  - Methods that take a FileStream only BORROW it: they never close, reopen or store it.
+#  - Entries remember the full path of their image ("ImagePath"), not a stream. They stay usable after the
+#    stream that was used to read them is closed, WriteFile() simply opens the image again when needed.
+class ImageFile {
+    # Opens an image for reading. Relative paths are resolved against the PowerShell location (not the .NET working directory).
+    static [System.IO.FileStream]Open([string]$Path) {
+        if (-not [System.IO.Path]::IsPathRooted($Path)) {
+            $Path = Join-Path (Get-Location).ProviderPath $Path
+        }
+        return [System.IO.File]::Open([System.IO.Path]::GetFullPath($Path), 'Open', 'Read', 'Read')
+    }
+
+    static [void]AssertReadable([System.IO.FileStream]$Stream) {
+        if (!$Stream.CanRead) {
+            throw [System.ArgumentException]::new('The stream is closed. Pass an open stream or use the overload that takes a path.')
+        }
+    }
+}
+
 class GameCode {
     [string] $SystemID
     [string] $GameID
@@ -143,7 +164,6 @@ class GameCode {
 }
 
 class DiscHeader {
-    hidden [System.IO.Filestream] $FileStream
     [GameCode] $GameCode
     [string] $MakerCode
     [byte] $DiscID
@@ -209,22 +229,18 @@ class DiscHeader {
     }
 
     static [DiscHeader]Read([string]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $Stream.Dispose()
-        return [DiscHeader]::Read($Stream)
+        $Stream = [ImageFile]::Open($File)
+        try { return [DiscHeader]::Read($Stream) }
+        finally { $Stream.Dispose() }
     }
     static [DiscHeader]Read([System.IO.FileInfo]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $Stream.Dispose()
-        return [DiscHeader]::Read($Stream)
+        return [DiscHeader]::Read($File.FullName)
     }
 
-    static [DiscHeader]Read([System.IO.Filestream]$Stream) {
-        $WasClosed = $false
-        if (!$Stream.CanRead) {
-            $WasClosed = $true
-            $Stream = [System.IO.File]::OpenRead($Stream.Name)
-        }
+    # Borrows the stream: does not close, reopen or store it.
+    static [DiscHeader]Read([System.IO.FileStream]$Stream) {
+        [ImageFile]::AssertReadable($Stream)
+
         $buffer = [byte[]]::new(0x440)
         [void]$Stream.Seek(0, 0)
         $read = $Stream.Read($buffer, 0, 0x440)
@@ -235,18 +251,11 @@ class DiscHeader {
         if (($buffer[0x001c..0x001f] -join ',') -ne ($Magic -join ',')) {
             throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some reason."
         }
-        $Disc = [DiscHeader]$buffer
-        $Disc.FileStream = $Stream
-        if ($WasClosed) {
-            $Stream.Dispose()
-        }
-        return $Disc
+        return [DiscHeader]$buffer
     }
-
 }
 
 class TGCHeader {
-    hidden [System.IO.Filestream] $FileStream
     [uint32] $OwnOffset
     [ValidateCount(0x4, 0x4)][byte[]] $TGCMagic
     [ValidateCount(0x4, 0x4)][byte[]] $Unknown1
@@ -283,23 +292,25 @@ class TGCHeader {
         $this.VirtualFileAreaOffset = [GCBitConverter]::ReadUInt32BigEndian($value[0x0034..0x0037])
     }
 
-    static [TGCHeader]Read([System.IO.FileInfo]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $Stream.Dispose()
-        return [TGCHeader]::Read($Stream, 0)
+    static [TGCHeader]Read([string]$File) {
+        $Stream = [ImageFile]::Open($File)
+        try { return [TGCHeader]::Read($Stream, [uint32]0) }
+        finally { $Stream.Dispose() }
+    }
 
+    static [TGCHeader]Read([System.IO.FileInfo]$File) {
+        return [TGCHeader]::Read($File.FullName)
     }
 
     static [TGCHeader]Read([FileEntry]$FSEntry) {
-        return [TGCHeader]::Read($FSEntry.FileStream, $FSEntry.FileOffset)
+        $Stream = [ImageFile]::Open($FSEntry.ImagePath)
+        try { return [TGCHeader]::Read($Stream, $FSEntry.FileOffset) }
+        finally { $Stream.Dispose() }
     }
-        
-    static [TGCHeader]Read([System.IO.Filestream]$Stream, [uint32]$FileOffset) {
-        $WasClosed = $false
-        if (!$Stream.CanRead) {
-            $WasClosed = $true
-            $Stream = [System.IO.File]::OpenRead($Stream.Name)
-        }
+
+    # Borrows the stream: does not close, reopen or store it.
+    static [TGCHeader]Read([System.IO.FileStream]$Stream, [uint32]$FileOffset) {
+        [ImageFile]::AssertReadable($Stream)
 
         $Magic = [Byte[]]@(0xae, 0x0f, 0x38, 0xa2)
         $buffer = [byte[]]::new(0x38)
@@ -314,11 +325,6 @@ class TGCHeader {
         }
         $header = [TGCHeader]$buffer
         $header.OwnOffset = $FileOffset
-        $header.FileStream = $Stream
-
-        if ($WasClosed) {
-            $Stream.Dispose()
-        }
         return $header
     }
 }
@@ -355,7 +361,7 @@ class FSEntryRaw {
     }
 }
 class FSEntry {
-    hidden [System.IO.Filestream] $FileStream
+    hidden [string] $ImagePath # full path of the image this entry belongs to
     [FSEntryType] $Type
     [uint32] $Index
     [FSEntry] $ParentFile  
@@ -371,39 +377,35 @@ class FSEntry {
     [string]ToString() {
         return $this.FullName
     }
-    static [FSEntry[]]Read([System.IO.Filestream]$Stream) {
-        $Header = [DiscHeader]::Read($Stream)
-        return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, $null, $null)
+    # --- Owning overloads: open the image once, read everything, close it again ---
+    static [FSEntry[]]Read([string]$File) {
+        $Stream = [ImageFile]::Open($File)
+        try { return [FSEntry]::Read($Stream) }
+        finally { $Stream.Dispose() }
     }
-    static [FSEntry[]]Read([System.IO.Filestream]$Stream, [TGCHeader]$Header) {
+    static [FSEntry[]]Read([System.IO.FileInfo]$File) {
+        return [FSEntry]::Read($File.FullName)
+    }
+
+    # --- Borrowing overloads: the stream stays open and is never closed here ---
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream) {
+        $Header = [DiscHeader]::Read($Stream)
+        return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, 0, $null)
+    }
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [DiscHeader]$Header) {
+        return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, 0, $null)
+    }
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [TGCHeader]$Header) {
         return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, $Header.TGCOffsetShift, $null)
     }
-
-    static [FSEntry[]]Read([DiscHeader]$Header) {
-        return [FSEntry]::Read($Header.FileStream, $Header.FSTOffset, $Header.FSTSize, $null, $null)
-    }
-
-    static [FSEntry[]]Read([TGCHeader]$Header) {
-        return [FSEntry]::Read($Header.FileStream, $Header.FSTOffset, $Header.FSTSize, $Header.TGCOffsetShift, $null)
-    }
-
-    static [FSEntry[]]Read([TGCHeader]$Header, [FSEntry]$ParentFile) {
-        return [FSEntry]::Read($Header.FileStream, $Header.FSTOffset, $Header.FSTSize, $Header.TGCOffsetShift, $ParentFile)
-    }
-
-    static [FSEntry[]]Read([System.IO.Filestream]$Stream, [DiscHeader]$Header) {
-        return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, $null, $null)
-    }
-    static [FSEntry[]]Read([System.IO.Filestream]$Stream, [TGCHeader]$Header, [FSEntry]$ParentFile) {
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [TGCHeader]$Header, [FSEntry]$ParentFile) {
         return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, $Header.TGCOffsetShift, $ParentFile)
     }
-    static [FSEntry[]]Read([System.IO.Filestream]$Stream, [uint32]$FSTOffset, [uint32]$FSTSize, [int32]$TGCOffsetShift, [FSEntry]$ParentFile) {
-        $WasClosed = $false
-        if (!$Stream.CanRead) {
-            $WasClosed = $true
-            $Stream = [System.IO.File]::OpenRead($Stream.Name)
-        }
-        
+
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [uint32]$FSTOffset, [uint32]$FSTSize, [int32]$TGCOffsetShift, [FSEntry]$ParentFile) {
+        [ImageFile]::AssertReadable($Stream)
+        $image = $Stream.Name
+
         $buffer = [byte[]]::new(0x0C)
         [void]$Stream.Seek($FSTOffset, 0)
         $read = $Stream.Read($buffer, 0, 0xC)
@@ -436,7 +438,7 @@ class FSEntry {
                 }
                 $Entry.Index = $i
                 $Entry.ParentFile = $ParentFile
-                $Entry.FileStream = $Stream
+                $Entry.ImagePath = $image
                 $Entry
             }
         }
@@ -476,12 +478,12 @@ class FSEntry {
                 $_.Group.ForEach('RelativePath', -join $Path)
                 $_.Group  # ungroup things again
             } } | & { process {
-                # 3rd Pass: Read any TGC
+                # 3rd Pass: Read any TGC. The stream is still open here, so it is simply handed down (no reopening).
                 
                 $_ | & { process {
                         if ($_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
                             $entry = $_    # in catch $_ is the ErrorRecord
-                            try { [TGC]$_ }
+                            try { [TGC]::new($Stream, $entry) }
                             catch {
                                 $inner = $_.Exception
                                 while ($inner.InnerException) { $inner = $inner.InnerException }
@@ -494,12 +496,8 @@ class FSEntry {
                         }
                     } }
             } }
-        if ($WasClosed) {
-            $Stream.Dispose()
-        }
         return $FST
     }
-
 }
 Update-TypeData -TypeName 'FSEntry' -MemberName 'Type' -MemberType ScriptProperty -Value {
     return [FSEntryType]$this.RawData.DirectoryFlag
@@ -552,7 +550,25 @@ class FileEntry : FSEntry {
         return $this.WriteFile($fileOut, $false)
     }
 
+    # Opens the image itself (once) for this file.
     [System.IO.FileInfo]WriteFile([String]$fileOut, [bool]$force) {
+        $Stream = [ImageFile]::Open($this.ImagePath)
+        try { return $this.WriteFile($Stream, $fileOut, $force) }
+        finally { $Stream.Dispose() }
+    }
+
+    [System.IO.FileInfo]WriteFile([System.IO.FileStream]$Stream, [String]$fileOut) {
+        return $this.WriteFile($Stream, $fileOut, $false)
+    }
+
+    # Borrows an already open stream of the image (useful to extract many files with a single open).
+    # The data is written to "<fileOut>.part" first and only moved over the target when it is complete.
+    [System.IO.FileInfo]WriteFile([System.IO.FileStream]$Stream, [String]$fileOut, [bool]$force) {
+        [ImageFile]::AssertReadable($Stream)
+        if ([System.IO.Path]::GetFullPath($Stream.Name) -ne [System.IO.Path]::GetFullPath($this.ImagePath)) {
+            throw "The stream belongs to '$($Stream.Name)', but '$($this.FullName)' is stored in '$($this.ImagePath)'."
+        }
+
         if (-not [System.IO.Path]::IsPathRooted($fileOut)) {
             $fileOut = Join-Path (Get-Location).ProviderPath $fileOut
         }
@@ -565,12 +581,6 @@ class FileEntry : FSEntry {
 
         [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($fullPath))
 
-        $WasClosed = $false
-        if (!$this.FileStream.CanRead) {
-            $WasClosed = $true
-            $this.FileStream = [System.IO.File]::OpenRead($this.FileStream.Name)
-        }
-
         $write = $null
         $success = $false
         try {
@@ -578,11 +588,11 @@ class FileEntry : FSEntry {
 
             $buffer = [byte[]]::new(131072)
             $remaining = [int64]$this.Size
-            [void]$this.FileStream.Seek($this.FileOffset, 'Begin')
+            [void]$Stream.Seek($this.FileOffset, 'Begin')
 
             while ($remaining -gt 0) {
                 $toRead = [int][Math]::Min($buffer.Length, $remaining)
-                $n = $this.FileStream.Read($buffer, 0, $toRead)
+                $n = $Stream.Read($buffer, 0, $toRead)
                 if ($n -le 0) {
                     throw [System.IO.EndOfStreamException]::new("Unexpected end of image while reading '$($this.FullName)'. The image may be truncated.")
                 }
@@ -603,7 +613,6 @@ class FileEntry : FSEntry {
         }
         finally {
             if ($write) { $write.Dispose() }
-            if ($WasClosed) { $this.FileStream.Dispose() }
 
             if (!$success) {
                 try { [System.IO.File]::Delete($tmpPath) } catch { }
@@ -656,47 +665,45 @@ class TGC : FileEntry {
     [TGCHeader] $Header
     [FSEntry[]] $Entries
 
+    # --- A standalone .tgc file: opens it once ---
     TGC([string]$File) {
-        $this.Header = [TGCHeader]::read($file)
-        $this.Entries = [FSEntry]::read($this.Header)
+        $Stream = [ImageFile]::Open($File)
+        try { $this.InitStandalone($Stream) }
+        finally { $Stream.Dispose() }
     }
 
     TGC([System.IO.FileInfo]$File) {
-        $this.Header = [TGCHeader]::read($file)
-        $this.Entries = [FSEntry]::read($this.Header)
+        $Stream = [ImageFile]::Open($File.FullName)
+        try { $this.InitStandalone($Stream) }
+        finally { $Stream.Dispose() }
     }
 
-    TGC([TGCHeader]$Header) {
-        $WasClosed = $false
-        if (!$Header.FileStream.CanRead) {
-            $WasClosed = $true
-            $Header.FileStream = [System.IO.File]::OpenRead($Header.FileStream.Name)
-        }
-
-        $this.Header = $Header
-        $this.Entries = [FSEntry]::read($this.Header)
-
-        if ($WasClosed) {
-            $Header.FileStream.Dispose()
-        }
+    # --- A .tgc entry of an image that is already open: the stream is borrowed (used while reading the FST) ---
+    TGC([System.IO.FileStream]$Stream, [FileEntry]$FSEntry) {
+        $this.InitFromEntry($Stream, $FSEntry)
     }
 
+    # --- A .tgc entry of an image that is not open: opens it once ---
     TGC([FileEntry]$FSEntry) {
-        $WasClosed = $false
-        if (!$FSEntry.FileStream.CanRead) {
-            $WasClosed = $true
-            $FSEntry.FileStream = [System.IO.File]::OpenRead($FSEntry.FileStream.Name)
-        }
+        $Stream = [ImageFile]::Open($FSEntry.ImagePath)
+        try { $this.InitFromEntry($Stream, $FSEntry) }
+        finally { $Stream.Dispose() }
+    }
 
-        $this.Header = [TGCHeader]::read($FSEntry)
+    hidden [void]InitStandalone([System.IO.FileStream]$Stream) {
+        [ImageFile]::AssertReadable($Stream)
+        $this.ImagePath = $Stream.Name
+        $this.Header = [TGCHeader]::Read($Stream, [uint32]0)
+        $this.Entries = [FSEntry]::Read($Stream, $this.Header)
+    }
+
+    hidden [void]InitFromEntry([System.IO.FileStream]$Stream, [FileEntry]$FSEntry) {
+        [ImageFile]::AssertReadable($Stream)
+        $this.Header = [TGCHeader]::Read($Stream, $FSEntry.FileOffset)
         foreach ($Property in ($FSEntry | Get-Member -Force -MemberType Property)) {
             $this.($Property.Name) = $FSEntry.($Property.Name)
         }
-        $this.Entries = [FSEntry]::read($this.Header, $FSEntry)
-
-        if ($WasClosed) {
-            $this.FileStream.Dispose()
-        }
+        $this.Entries = [FSEntry]::Read($Stream, $this.Header, $FSEntry)
     }
 
     [FSEntry[]]GetAllEntries() {
@@ -716,48 +723,28 @@ class Disc {
     [DiscHeader] $Header
     [FSEntry[]] $Entries
 
+    # --- Path: opens the image once and closes it again ---
     Disc([string]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $this.Header = [DiscHeader]::read($Stream)
-        $this.Entries = [FSEntry]::read($this.Header)
-        $Stream.Dispose()
+        $Stream = [ImageFile]::Open($File)
+        try { $this.Init($Stream) }
+        finally { $Stream.Dispose() }
     }
 
     Disc([System.IO.FileInfo]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $this.Header = [DiscHeader]::read($Stream)
-        $this.Entries = [FSEntry]::read($this.Header)
-        $Stream.Dispose()
+        $Stream = [ImageFile]::Open($File.FullName)
+        try { $this.Init($Stream) }
+        finally { $Stream.Dispose() }
     }
 
+    # --- Stream: borrowed, the caller closes it. The entries only remember the path, not the stream. ---
     Disc([System.IO.FileStream]$Stream) {
-        $WasClosed = $false
-        if (!$Stream.CanRead) {
-            $WasClosed = $true
-            $Stream = [System.IO.File]::OpenRead($Stream.Name)
-        }
-
-        $this.Header = [DiscHeader]::read($Stream)
-        $this.Entries = [FSEntry]::read($this.Header)
-
-        if ($WasClosed) {
-            $Stream.Dispose()
-        }
+        $this.Init($Stream)
     }
 
-    Disc([DiscHeader]$Header) {
-        $WasClosed = $false
-        if (!$Header.FileStream.CanRead) {
-            $WasClosed = $true
-            $Header.FileStream = [System.IO.File]::OpenRead($Header.FileStream.Name)
-        }
-
-        $this.Header = $Header
-        $this.Entries = [FSEntry]::read($this.Header)
-
-        if ($WasClosed) {
-            $Header.FileStream.Dispose()
-        }
+    hidden [void]Init([System.IO.FileStream]$Stream) {
+        [ImageFile]::AssertReadable($Stream)
+        $this.Header = [DiscHeader]::Read($Stream)
+        $this.Entries = [FSEntry]::Read($Stream, $this.Header)
     }
 
     [string]ToString() {
@@ -776,3 +763,4 @@ class Disc {
         return $Files
     }
 }
+ 
