@@ -1,7 +1,7 @@
 <#
 .NOTES
 GameCube File System Classes v24.06.01
-    
+
     MIT License
 
     Copyright (C) 2024 Spodi
@@ -134,6 +134,29 @@ class ImageFile {
         if (!$Stream.CanRead) {
             throw [System.ArgumentException]::new('The stream is closed. Pass an open stream or use the overload that takes a path.')
         }
+        if (!$Stream.CanSeek) {
+            throw [System.ArgumentException]::new('The stream is not seekable.')
+        }
+    }
+
+    # FileStream.Name is not always a real path (it can be something like "[Unknown]" if the stream was created from a handle).
+    static [bool]HasPath([string]$Name) {
+        if ([string]::IsNullOrEmpty($Name)) { return $false }
+        try { return [System.IO.Path]::IsPathRooted($Name) }
+        catch { return $false }    # Windows PowerShell / .NET Framework throw on invalid path characters
+    }
+
+    # Reads until $Count bytes are in the buffer or the end of the stream is reached.
+    # (Stream.Read is allowed to return fewer bytes than requested even if more data follows.)
+    # Returns the number of bytes read. This is only smaller than $Count at the end of the stream.
+    static [int]ReadBlock([System.IO.FileStream]$Stream, [byte[]]$Buffer, [int]$Count) {
+        $total = 0
+        while ($total -lt $Count) {
+            $n = $Stream.Read($Buffer, $total, $Count - $total)
+            if ($n -le 0) { break }
+            $total += $n
+        }
+        return $total
     }
 }
 
@@ -243,7 +266,7 @@ class DiscHeader {
 
         $buffer = [byte[]]::new(0x440)
         [void]$Stream.Seek(0, 0)
-        $read = $Stream.Read($buffer, 0, 0x440)
+        $read = [ImageFile]::ReadBlock($Stream, $buffer, 0x440)
         if ($read -lt 0x440) {
             throw 'Unexpected end of file while reading the disc header. The image may be truncated.'
         }
@@ -316,7 +339,7 @@ class TGCHeader {
         $buffer = [byte[]]::new(0x38)
 
         [void]$Stream.Seek($FileOffset, 0)
-        $read = $Stream.Read($buffer, 0, 0x38)
+        $read = [ImageFile]::ReadBlock($Stream, $buffer, 0x38)
         if ($read -lt 0x38) {
             throw "Unexpected end of image while reading the TGC header at offset $FileOffset. The image may be truncated."
         }
@@ -408,15 +431,21 @@ class FSEntry {
 
         $buffer = [byte[]]::new(0x0C)
         [void]$Stream.Seek($FSTOffset, 0)
-        $read = $Stream.Read($buffer, 0, 0xC)
+        $read = [ImageFile]::ReadBlock($Stream, $buffer, 0xC)
         if ($read -lt 0xC) {
             throw 'Unexpected end of file while reading the file system table. The image may be truncated.'
         }
         $root = [RootEntry]$buffer
+        $entryCount = $root.EntryCount    # cache it, the ScriptProperty decodes the raw bytes on every access
+        # The entry table (12 bytes per entry, root included) has to fit into the FST. Checking this first
+        # avoids reading garbage for a corrupt entry count.
+        if ($entryCount -lt 1 -or [int64]$entryCount * 12 -gt $FSTSize) {
+            throw "Invalid FST: $entryCount entries do not fit into the FST size of $FSTSize bytes."
+        }
         $dirStack = [System.Collections.Generic.Stack[object]]::new()
 
-        $FST = & { for ($i = 1; $i -lt ($root.EntryCount); $i++) {
-                if ($Stream.Read($buffer, 0, 0xC) -ne 0xC) {
+        $FST = & { for ($i = 1; $i -lt $entryCount; $i++) {
+                if ([ImageFile]::ReadBlock($Stream, $buffer, 0xC) -ne 0xC) {
                     throw 'Unexpected end of file while reading the file system table.'
                 }
 
@@ -424,7 +453,11 @@ class FSEntry {
                     [void]$dirStack.Pop()
                 }
 
-                if ([FSEntryType]$buffer[0] -eq 'Directory') {
+                $flag = $buffer[0]
+                if ($flag -gt 1) {
+                    throw "Invalid FST: entry $i has an unknown type flag ($flag)."
+                }
+                if ($flag -eq [int][FSEntryType]::Directory) {
                     $Entry = [DirectoryEntry]$buffer
                     $dirStack.Push([PSCustomObject]@{
                             Index = $i
@@ -447,39 +480,34 @@ class FSEntry {
         # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same. 
 
         $entryTableSize = $Stream.Position - $FSTOffset
-        if ($FSTSize -lt $entryTableSize) {
-            throw "Invalid FST: According to the header the FST is $FSTSize bytes, but its entry table already uses $entryTableSize bytes. There is no more room for file names!"
-        }
         $StringTableSize = [int][Math]::Min($FSTSize - $entryTableSize, $Stream.Length - $Stream.Position)
         $FSTStringTable = [byte[]]::new($StringTableSize)
-        [void]$Stream.Read($FSTStringTable, 0, $FSTStringTable.Count)
+        [void][ImageFile]::ReadBlock($Stream, $FSTStringTable, $FSTStringTable.Length)
 
+        # 1st/2nd Pass (one pass): Getting the names from the String-Table and building the paths.
+        # The FST is in index order and a directory always comes before its children, so the path of the parent
+        # is already known when its children are processed. That keeps the entries in index order (no grouping/sorting).
+        # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same. 
+        $sjis = [System.Text.Encoding]::GetEncoding(932)    # get it once, not once per entry
+        $dirPath = @{ 0 = '/' }    # relative path of every directory by index (keys are cast to [int], hashtable keys of different numeric types don't match)
         $FST = $FST | & { process {
+                $start = [int]$_.NameOffsetIntoStringTable
+                if ($start -gt $FSTStringTable.Length) {
+                    throw "Invalid FST: the name of entry $($_.Index) points outside of the string table."
+                }
+                $end = [Array]::IndexOf($FSTStringTable, [byte]0, $start)
+                if ($end -lt 0) { $end = $FSTStringTable.Length }    # unterminated name: take everything up to the end
+                $_.Name = $sjis.GetString($FSTStringTable, $start, $end - $start)
 
-                $name = & {
-                    $i = $_.NameOffsetIntoStringTable
-                    while ($i -lt $FSTStringTable.Count -and $FSTStringTable[$i] -ne 0) {
-                        $FSTStringTable[$i]
-                        $i++
-                    }
+                $_.RelativePath = $dirPath[[int]$_.ParentDirIndex]
+                if ($null -eq $_.RelativePath) {
+                    throw "Invalid FST: the parent directory of entry $($_.Index) does not come before it."
                 }
-                $_.Name = [System.Text.Encoding]::GetEncoding(932).GetString($name) 
-                $_  
-       
-            } } | Group-Object ParentDirIndex | & { process {
-                # 2nd Pass: Add Paths
-                [System.Collections.ArrayList]$path = @('/')
-                $parent = $_.Group[0]
-                while ($parent.ParentDirIndex -ne 0) {
-                    $parent = $FST[($parent.ParentDirIndex - 1)] # Avoid Where-Object here (slow!). Position in the FST matches the position in the array anyway (root would be [0], but is not in the array, so "-1").
-                    $Path.insert(0, $parent.Name)
-                    $Path.insert(0, '/')             
-                }
-                $_.Group.ForEach('RelativePath', -join $Path)
-                $_.Group  # ungroup things again
+                if ($_ -is [DirectoryEntry]) { $dirPath[[int]$_.Index] = $_.RelativePath + $_.Name + '/' }
+                $_
             } } | & { process {
-                # 3rd Pass: Read any TGC. The stream is still open here, so it is simply handed down (no reopening).
-                
+                # 2nd Pass: Read any TGC. The stream is still open here, so it is simply handed down (no reopening).
+
                 $_ | & { process {
                         if ($_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
                             $entry = $_    # in catch $_ is the ErrorRecord
@@ -496,6 +524,7 @@ class FSEntry {
                         }
                     } }
             } }
+        if ($null -eq $FST) { return [FSEntry[]]@() }    # no entries at all: return an empty array instead of $null
         return $FST
     }
 }
@@ -513,13 +542,15 @@ Update-TypeData -TypeName 'FSEntry' -MemberName 'NameOffsetIntoStringTable' -Mem
 } -Force
 Update-TypeData -TypeName 'FSEntry' -MemberName 'Path' -MemberType ScriptProperty -Value {
     return $this.ParentFile.FullName + $this.RelativePath
-}
-Update-TypeData -TypeName 'FSEntry' -DefaultDisplayPropertySet Type, FileOffset, Size, Path, Name
+} -Force
+Update-TypeData -TypeName 'FSEntry' -DefaultDisplayPropertySet Type, FileOffset, Size, Path, Name -Force
 
 class RootEntry : FSEntry {
     [uint32] $EntryCount
 
-    RootEntry() {}
+    RootEntry() {
+        $this.RawData = [FSEntryRaw]::new()
+    }
 
     RootEntry([byte[]]$value) {
         # Why does the Profiler (Trace-Script) crash here?
@@ -540,7 +571,10 @@ class FileEntry : FSEntry {
     [uint32] $Size
     [string] $LoadError
 
-    FileEntry() {}
+    FileEntry() {
+        # Never leave RawData $null: the ScriptProperty getters (Size, FileOffset, ...) would silently return $null
+        $this.RawData = [FSEntryRaw]::new()
+    }
 
     FileEntry([byte[]]$value) {
         $this.RawData = [FSEntryRaw]::new($value)
@@ -552,6 +586,9 @@ class FileEntry : FSEntry {
 
     # Opens the image itself (once) for this file.
     [System.IO.FileInfo]WriteFile([String]$fileOut, [bool]$force) {
+        if (![ImageFile]::HasPath($this.ImagePath)) {
+            throw "The path of the image is unknown ('$($this.ImagePath)'). This happens if the entries were read from a stream without a file name. Use the overload that takes an open stream."
+        }
         $Stream = [ImageFile]::Open($this.ImagePath)
         try { return $this.WriteFile($Stream, $fileOut, $force) }
         finally { $Stream.Dispose() }
@@ -565,7 +602,8 @@ class FileEntry : FSEntry {
     # The data is written to "<fileOut>.part" first and only moved over the target when it is complete.
     [System.IO.FileInfo]WriteFile([System.IO.FileStream]$Stream, [String]$fileOut, [bool]$force) {
         [ImageFile]::AssertReadable($Stream)
-        if ([System.IO.Path]::GetFullPath($Stream.Name) -ne [System.IO.Path]::GetFullPath($this.ImagePath)) {
+        # Only comparable if both sides know a real path
+        if ([ImageFile]::HasPath($Stream.Name) -and [ImageFile]::HasPath($this.ImagePath) -and ([System.IO.Path]::GetFullPath($Stream.Name) -ne [System.IO.Path]::GetFullPath($this.ImagePath))) {
             throw "The stream belongs to '$($Stream.Name)', but '$($this.FullName)' is stored in '$($this.ImagePath)'."
         }
 
@@ -693,6 +731,9 @@ class TGC : FileEntry {
     hidden [void]InitStandalone([System.IO.FileStream]$Stream) {
         [ImageFile]::AssertReadable($Stream)
         $this.ImagePath = $Stream.Name
+        # A standalone .tgc is its own "image": the file starts at offset 0 and is as big as the file
+        $this.Name = [System.IO.Path]::GetFileName($Stream.Name)
+        $this.Size = [uint32][Math]::Min($Stream.Length, [uint32]::MaxValue)
         $this.Header = [TGCHeader]::Read($Stream, [uint32]0)
         $this.Entries = [FSEntry]::Read($Stream, $this.Header)
     }
@@ -700,8 +741,10 @@ class TGC : FileEntry {
     hidden [void]InitFromEntry([System.IO.FileStream]$Stream, [FileEntry]$FSEntry) {
         [ImageFile]::AssertReadable($Stream)
         $this.Header = [TGCHeader]::Read($Stream, $FSEntry.FileOffset)
-        foreach ($Property in ($FSEntry | Get-Member -Force -MemberType Property)) {
-            $this.($Property.Name) = $FSEntry.($Property.Name)
+        # Copy exactly the stored fields (everything else, like Size or FileOffset, is derived from RawData).
+        # Not using Get-Member here: what it reports for properties overridden by Update-TypeData is not obvious.
+        foreach ($Name in 'ImagePath', 'Index', 'ParentFile', 'RelativePath', 'Name', 'ParentDirIndex', 'RawData', 'TGCOffsetShift', 'LoadError') {
+            $this.$Name = $FSEntry.$Name
         }
         $this.Entries = [FSEntry]::Read($Stream, $this.Header, $FSEntry)
     }
@@ -715,6 +758,7 @@ class TGC : FileEntry {
                 }
             }
         }
+        if ($null -eq $Files) { return [FSEntry[]]@() }
         return $Files
     }
 }
@@ -760,7 +804,7 @@ class Disc {
                 }
             }
         }
+        if ($null -eq $Files) { return [FSEntry[]]@() }
         return $Files
     }
 }
- 
