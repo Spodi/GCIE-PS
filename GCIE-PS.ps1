@@ -143,6 +143,7 @@ Process {
     $RSHashes = $null
     $RSHashesHandle = $null
     $extractedFiles = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
+    $completed = $false    # set at the end of the try block, tells the finally block whether to wait for the hash update
 
     try {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
@@ -178,15 +179,17 @@ Process {
         }
 
         if ($ListFiles) {
-            switch ($ListFiles) {
-                'Object' {
-                    $list | Sort-Object FileOffset | Write-Output
+            $sorted = $list | Sort-Object FileOffset
+            if ($ListFiles -eq 'Object') {
+                $sorted | Write-Output
+            }
+            else {
+                $table = $sorted | Select-Object FileOffset, Size, Path, Name
+                if ($ListFiles -eq 'Json') {
+                    $table | ConvertTo-Json | Out-File -LiteralPath (Join-Path $OutDir 'FileList.json')
                 }
-                'json' {
-                    $list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | ConvertTo-Json | Out-File -LiteralPath (Join-Path $OutDir 'FileList.json')
-                }
-                'Text' {
-            ($list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | Format-Table | Out-String).Trim() | Out-File -LiteralPath (Join-Path $OutDir 'FileList.txt')
+                else {
+                    ($table | Format-Table | Out-String).Trim() | Out-File -LiteralPath (Join-Path $OutDir 'FileList.txt')
                 }
             }
         }
@@ -230,22 +233,22 @@ Process {
             }
         }
 
-        # Done with the image.
-        $Stream.Dispose()
-
-        if ($RSHashes) {
-            [void]$RSHashes.EndInvoke($RSHashesHandle)
-            $RSHashes.Runspace.Close()
-            $RSHashes.Dispose()
-            $RSHashes = $null
-        }
+        $completed = $true
     }
     finally {
-        # Only still needed here if something went wrong above.
+        # Done with the image (also after an error).
         if ($Stream) { $Stream.Dispose() }
         if ($RSHashes) {
-            $RSHashes.Stop()
-            $RSHashes.Dispose()
+            if ($completed) {
+                # Wait for the hash update, the validation below needs the updated list.
+                try { [void]$RSHashes.EndInvoke($RSHashesHandle) }
+                catch { Write-Warning "Could not update the list of compatible hashes: $(Get-InnerMessage $_)" }
+            }
+            else {
+                # Something went wrong above: no validation follows, so don't wait for the update.
+                $RSHashes.Stop()
+            }
+            $RSHashes.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
         }
     }
 
