@@ -476,18 +476,15 @@ class FSEntry {
             }
         }
 
-        # 1st Pass: Getting the names from the String-Table
-        # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same. 
-
         $entryTableSize = $Stream.Position - $FSTOffset
         $StringTableSize = [int][Math]::Min($FSTSize - $entryTableSize, $Stream.Length - $Stream.Position)
         $FSTStringTable = [byte[]]::new($StringTableSize)
         [void][ImageFile]::ReadBlock($Stream, $FSTStringTable, $FSTStringTable.Length)
 
-        # 1st/2nd Pass (one pass): Getting the names from the String-Table and building the paths.
+        # One pass: name from the string table, path, and reading the TGC.
         # The FST is in index order and a directory always comes before its children, so the path of the parent
         # is already known when its children are processed. That keeps the entries in index order (no grouping/sorting).
-        # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same. 
+        # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same.
         $sjis = [System.Text.Encoding]::GetEncoding(932)    # get it once, not once per entry
         $dirPath = @{ 0 = '/' }    # relative path of every directory by index (keys are cast to [int], hashtable keys of different numeric types don't match)
         $FST = $FST | & { process {
@@ -504,25 +501,21 @@ class FSEntry {
                     throw "Invalid FST: the parent directory of entry $($_.Index) does not come before it."
                 }
                 if ($_ -is [DirectoryEntry]) { $dirPath[[int]$_.Index] = $_.RelativePath + $_.Name + '/' }
-                $_
-            } } | & { process {
-                # 2nd Pass: Read any TGC. The stream is still open here, so it is simply handed down (no reopening).
 
-                $_ | & { process {
-                        if ($_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
-                            $entry = $_    # in catch $_ is the ErrorRecord
-                            try { [TGC]::new($Stream, $entry) }
-                            catch {
-                                $inner = $_.Exception
-                                while ($inner.InnerException) { $inner = $inner.InnerException }
-                                $entry.LoadError = $inner.Message
-                                $entry
-                            }
-                        }
-                        else {
-                            $_
-                        }
-                    } }
+                # Read the TGC. The stream is still open here, so it is simply handed down (no reopening).
+                if ($_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
+                    $entry = $_    # in catch $_ is the ErrorRecord
+                    try { [TGC]::new($Stream, $entry) }
+                    catch {
+                        $inner = $_.Exception
+                        while ($inner.InnerException) { $inner = $inner.InnerException }
+                        $entry.LoadError = $inner.Message
+                        $entry
+                    }
+                }
+                else {
+                    $_
+                }
             } }
         if ($null -eq $FST) { return [FSEntry[]]@() }    # no entries at all: return an empty array instead of $null
         return $FST
