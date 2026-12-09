@@ -26,10 +26,12 @@ HM Hash Validator v25.04.04
 #>
 Using Module '.\N64.psm1'
 
-[CmdletBinding(PositionalBinding = $true)]
+[CmdletBinding(PositionalBinding = $true, DefaultParameterSetName = 'Default')]
 param (
     [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, Position = 0, ValueFromRemainingArguments)] [System.IO.FileInfo[]] $fileIn,
-    [Parameter(ParameterSetName = 'Default')] [switch] $nopause
+    [Parameter(ParameterSetName = 'Default')] [switch] $nopause,
+    # Only refreshes the cached hash list (HMHashes.json) and does nothing else. GCIE-PS.ps1 uses this to do it in the background.
+    [Parameter(ParameterSetName = 'Update', Mandatory)] [switch] $UpdateHashes
 )
 
 Begin {
