@@ -258,6 +258,13 @@ class RomHeader {
         if ($read -lt 0x40) {
             throw 'Unexpected end of file while reading the ROM header. The ROM may be truncated.'
         }
+        # The first 4 bytes are PI timing flags, not a magic number, and other values are valid (e.g. on replica carts),
+        # so they are not checked in general. Only the byte-swapped (v64) and word-swapped (n64) forms of the common
+        # 0x80371240 are rejected: the rest of the header would be garbage (or fail with a confusing enum error).
+        $first = $buffer[0x0..0x3] -join ','
+        if ($first -eq '55,128,64,18' -or $first -eq '64,18,55,128') {
+            throw "This ROM seems to be byte-swapped (v64) or word-swapped (n64). Convert it to big-endian (z64) first."
+        }
         return [RomHeader]$buffer
     }
 
