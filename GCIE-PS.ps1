@@ -2,6 +2,8 @@
 .DESCRIPTION
 Extracts or lists files from an uncompressed GameCube image (uncompressed gcm/iso). As this was originally written for "Harbor Masters 64" ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the gcm/iso by name or just list its file system.
 
+Extracted files and file lists are written to the current folder.
+
 Requires you to install .NET and Powershell on MacOS and Linux (untested, but should work).
 
 > [!TIP]
@@ -47,7 +49,7 @@ param (
     [string]$fileIn,
     # Extracts all files where their full name (path + name) matches this Regular Expression.
     [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string]$Extract,
-    # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json".
+    # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the current folder.
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
     # Does not pause to keep the console open after extraction (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause
@@ -69,10 +71,14 @@ Process {
         Write-Error "File `"$fileIn`" not found!"
         return
     }
+    # Relative paths are relative to the PowerShell location. .NET resolves them against the working directory of the process instead, which can differ.
+    $fileIn = (Resolve-Path -LiteralPath $fileIn).ProviderPath
+    $fileInfo = [System.IO.FileInfo] $fileIn
+    $OutDir = (Get-Location).ProviderPath
+    $HashScript = Join-Path $PSScriptRoot 'validateHMHash.ps1'
 
     $RSHashesHandle = $RSHashes.BeginInvoke()
 
-    $fileInfo = [System.IO.FileInfo] $fileIn
     $Stream = [System.IO.File]::OpenRead($fileIn)
     try { $Disc = [GC.Disc]$Stream }
     catch {
@@ -99,10 +105,10 @@ Process {
                 $list | Sort-Object FileOffset | Write-Output 
             }
             'json' {
-                $list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | ConvertTo-Json | Out-File FileList.json
+                $list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | ConvertTo-Json | Out-File -LiteralPath (Join-Path $OutDir 'FileList.json')
             }
             'Text' {
-            ($list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | Format-Table | Out-String).Trim() | Out-File FileList.txt
+            ($list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | Format-Table | Out-String).Trim() | Out-File -LiteralPath (Join-Path $OutDir 'FileList.txt')
             }
         }
     }
@@ -112,10 +118,10 @@ Process {
         if ($List) {
             $extractedFiles = $List | & { Process {
                     if ([System.IO.Path]::GetExtension($_.Name) -EQ '.n64') {
-                        $_.WriteFile((Join-Path $PSScriptRoot ([System.IO.Path]::ChangeExtension($_.Name, '.z64'))), $true)
+                        $_.WriteFile((Join-Path $OutDir ([System.IO.Path]::ChangeExtension($_.Name, '.z64'))), $true)
                     }
                     else {
-                        $_.WriteFile((Join-Path $PSScriptRoot $_.Name), $true)
+                        $_.WriteFile((Join-Path $OutDir $_.Name), $true)
                     }
                 } }
         }
@@ -132,7 +138,7 @@ Process {
 
                     { $_.name -eq 'zlp_f.n64' } {
                         # Ocarina of Time EU
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-GC-EU.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-EU.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -140,7 +146,7 @@ Process {
                 
                     { $_.name -eq 'urazlp_f.n64' } {
                         # Ocarina of Time - Master Quest EU
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-MQ-GC-EU.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-MQ-GC-EU.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -148,7 +154,7 @@ Process {
 
                     { $_.name -eq 'zle_f.n64' } {
                         # Ocarina of Time US
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-GC-US.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-US.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -156,7 +162,7 @@ Process {
                 
                     { $_.name -eq 'urazle_f.n64' } {
                         # Ocarina of Time - Master Quest US
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-MQ-GC-US.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-MQ-GC-US.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -164,7 +170,7 @@ Process {
 
                     { $_.name -eq 'zlj_f.n64' } {
                         # Ocarina of Time JP
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-GC-JP.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-JP.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -172,7 +178,7 @@ Process {
                 
                     { $_.name -eq 'urazlj_f.n64' } {
                         # Ocarina of Time - Master Quest JP
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-MQ-GC-JP.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-MQ-GC-JP.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -180,7 +186,7 @@ Process {
 
                     { $_.name -eq '120903_zelda.n64' } {
                         # Ocarina of Time Collectors Edition JP
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-OoT-GC-CE-JP.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-CE-JP.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
                         }
@@ -190,7 +196,7 @@ Process {
 
                     { $_.name -eq 'zelda2e.n64' } {
                         # Majoras Mask US
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-MM-GC-US.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-MM-GC-US.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_  -ErrorAction 'Continue'
                         }
@@ -198,7 +204,7 @@ Process {
 
                     { $_.name -eq 'zelda2e.n64' } {
                         # Majoras Mask US
-                        try { $_.WriteFile((Join-Path $PSScriptRoot 'TLoZ-MM-GC-US.z64'), $true) }
+                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-MM-GC-US.z64'), $true) }
                         catch [FileAlreadyExistsException] {
                             Write-Error -ErrorRecord $_  -ErrorAction 'Continue'
                         }
@@ -217,15 +223,15 @@ Process {
     $RSHashes.Dispose()
 
     if ($extractedFiles) {
-        if (Test-Path '.\validateHMHash.ps1' -PathType Leaf) {
-            $extractedFiles | & '.\validateHMHash.ps1' -nopause | Write-Output
+        if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
+            $extractedFiles | & $HashScript -nopause | Write-Output
         }
         else {
             $extractedFiles | ForEach-Object {
-                if (Test-Path $_ -PathType Leaf) {
+                if (Test-Path -LiteralPath $_ -PathType Leaf) {
                     $header = $null
                     $File = [System.IO.FileInfo] $_
-                    if ($File.Extension -EQ '.z64') {     
+                    if ($File.Extension -EQ '.z64') {
                         try { $header = [N64.RomHeader]::Read($File) }
                         catch {
                             Write-Error 'Error while reading N64 Rom file.'
@@ -239,8 +245,8 @@ Process {
                         N64_Header = $header
                         HM_Game    = $null
                         HM_Type    = $null
-                    }) | Write-Output             
-                }       
+                    }) | Write-Output
+                }
             }
         }
         if (!$nopause) {
