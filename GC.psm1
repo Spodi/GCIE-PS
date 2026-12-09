@@ -98,7 +98,7 @@ class GCBitConverter {
         if ($source.count -ne 3) {
             throw 'Source Byte Array must contain exact 3 bytes!'
         }
-        [Byte[]]$value = [byte[]]::new(1) + $source.Clone()
+        [Byte[]]$value = [byte[]]::new(1) + $source    # "+" already creates a new array, no Clone() needed
         if ([System.BitConverter]::IsLittleEndian) {
             [Array]::Reverse($value)
         }
@@ -176,8 +176,9 @@ class GameCode {
     }
 
     GameCode([Byte[]]$value) {
-        $this.SystemID = [System.Text.Encoding]::GetEncoding(932).GetString($value[0])
-        $this.GameID = [System.Text.Encoding]::GetEncoding(932).GetString($value[1..2])
+        $sjis = [System.Text.Encoding]::GetEncoding(932)
+        $this.SystemID = $sjis.GetString($value[0])
+        $this.GameID = $sjis.GetString($value[1..2])
         $this.RegionCode = $value[3]
     }
 
@@ -212,15 +213,16 @@ class DiscHeader {
         if ($value.count -ne 0x0440) {
             throw 'Invalid length of byte array! Must be 1088 bytes long.'
         }
+        $sjis = [System.Text.Encoding]::GetEncoding(932)
         $this.GameCode = [byte[]]$value[0x0000..0x0003]
-        $this.MakerCode = [System.Text.Encoding]::GetEncoding(932).GetString($value[0x0004..0x0005])
+        $this.MakerCode = $sjis.GetString($value[0x0004..0x0005])
         $this.DiscID = $value[0x0006]
         $this.Version = $value[0x0007]
         $this.AudioStreaming = $value[0x0008]
         $this.StreamBufferSize = $value[0x0009]
         $this.Unknown1 = $value[0x000a..0x001b]
         $this.DVDMagic = $value[0x001c..0x001f]
-        $this.GameName = [System.Text.Encoding]::GetEncoding(932).GetString($value[0x0020..0x03ff]).Trim([char]0).Trim()
+        $this.GameName = $sjis.GetString($value[0x0020..0x03ff]).Trim([char]0).Trim()
         $this.DebugMonitorOffset = [GCBitConverter]::ReadUInt32BigEndian($value[0x0400..0x0403])
         $this.DebugMonitorAddress = [GCBitConverter]::ReadUInt32BigEndian($value[0x0404..0x0407])
         $this.Unknown2 = $value[0x0408..0x041f]
@@ -400,6 +402,21 @@ class FSEntry {
     [string]ToString() {
         return $this.FullName
     }
+
+    # Returns the entries and, recursively, the entries of every TGC among them (used by Disc and TGC).
+    hidden static [FSEntry[]]Flatten([FSEntry[]]$Entries) {
+        $Files = & {
+            foreach ($Entry in $Entries) {
+                $Entry
+                if ($Entry -is [TGC]) {
+                    [FSEntry]::Flatten($Entry.Entries)
+                }
+            }
+        }
+        if ($null -eq $Files) { return [FSEntry[]]@() }
+        return $Files
+    }
+
     # --- Owning overloads: open the image once, read everything, close it again ---
     static [FSEntry[]]Read([string]$File) {
         $Stream = [ImageFile]::Open($File)
@@ -708,15 +725,11 @@ class TGC : FileEntry {
 
     # --- A standalone .tgc file: opens it once ---
     TGC([string]$File) {
-        $Stream = [ImageFile]::Open($File)
-        try { $this.InitStandalone($Stream) }
-        finally { $Stream.Dispose() }
+        $this.InitStandalone($File)
     }
 
     TGC([System.IO.FileInfo]$File) {
-        $Stream = [ImageFile]::Open($File.FullName)
-        try { $this.InitStandalone($Stream) }
-        finally { $Stream.Dispose() }
+        $this.InitStandalone($File.FullName)
     }
 
     # --- A .tgc entry of an image that is already open: the stream is borrowed (used while reading the FST) ---
@@ -728,6 +741,13 @@ class TGC : FileEntry {
     TGC([FileEntry]$FSEntry) {
         $Stream = [ImageFile]::Open($FSEntry.ImagePath)
         try { $this.InitFromEntry($Stream, $FSEntry) }
+        finally { $Stream.Dispose() }
+    }
+
+    # PowerShell constructors can't call each other, so the opening and closing lives here instead.
+    hidden [void]InitStandalone([string]$File) {
+        $Stream = [ImageFile]::Open($File)
+        try { $this.InitStandalone($Stream) }
         finally { $Stream.Dispose() }
     }
 
@@ -753,16 +773,7 @@ class TGC : FileEntry {
     }
 
     [FSEntry[]]GetAllEntries() {
-        $Files = & {
-            foreach ($Entry in $this.Entries) {
-                $Entry
-                if ($Entry -is [TGC]) {
-                    $Entry.GetAllEntries()
-                }
-            }
-        }
-        if ($null -eq $Files) { return [FSEntry[]]@() }
-        return $Files
+        return [FSEntry]::Flatten($this.Entries)
     }
 }
 
@@ -770,37 +781,35 @@ class Disc {
     [DiscHeader] $Header
     [FSEntry[]] $Entries
 
+    # $ReadTGC: see FSEntry::Read. The constructors without it read TGCs ($true).
+
     # --- Path: opens the image once and closes it again ---
     Disc([string]$File) {
-        $Stream = [ImageFile]::Open($File)
-        try { $this.Init($Stream, $true) }
-        finally { $Stream.Dispose() }
+        $this.Init($File, $true)
     }
-
     Disc([System.IO.FileInfo]$File) {
-        $Stream = [ImageFile]::Open($File.FullName)
-        try { $this.Init($Stream, $true) }
-        finally { $Stream.Dispose() }
+        $this.Init($File.FullName, $true)
+    }
+    Disc([string]$File, [bool]$ReadTGC) {
+        $this.Init($File, $ReadTGC)
+    }
+    Disc([System.IO.FileInfo]$File, [bool]$ReadTGC) {
+        $this.Init($File.FullName, $ReadTGC)
     }
 
     # --- Stream: borrowed, the caller closes it. The entries only remember the path, not the stream. ---
     Disc([System.IO.FileStream]$Stream) {
         $this.Init($Stream, $true)
     }
+    Disc([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
+        $this.Init($Stream, $ReadTGC)
+    }
 
-    # --- Same three, with $ReadTGC (see FSEntry::Read). The constructors above read TGCs ($true). ---
-    Disc([string]$File, [bool]$ReadTGC) {
+    # PowerShell constructors can't call each other, so the opening and closing lives here instead.
+    hidden [void]Init([string]$File, [bool]$ReadTGC) {
         $Stream = [ImageFile]::Open($File)
         try { $this.Init($Stream, $ReadTGC) }
         finally { $Stream.Dispose() }
-    }
-    Disc([System.IO.FileInfo]$File, [bool]$ReadTGC) {
-        $Stream = [ImageFile]::Open($File.FullName)
-        try { $this.Init($Stream, $ReadTGC) }
-        finally { $Stream.Dispose() }
-    }
-    Disc([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
-        $this.Init($Stream, $ReadTGC)
     }
 
     hidden [void]Init([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
@@ -814,15 +823,6 @@ class Disc {
     }
 
     [FSEntry[]]GetAllEntries() {
-        $Files = & {
-            foreach ($Entry in $this.Entries) {
-                $Entry
-                if ($Entry -is [TGC]) {
-                    $Entry.GetAllEntries()
-                }
-            }
-        }
-        if ($null -eq $Files) { return [FSEntry[]]@() }
-        return $Files
+        return [FSEntry]::Flatten($this.Entries)
     }
 }
