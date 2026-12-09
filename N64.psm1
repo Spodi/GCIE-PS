@@ -1,7 +1,7 @@
 <#
 .NOTES
 N64 Header Classes v24.06.01
-    
+
     MIT License
 
     Copyright (C) 2024 Spodi
@@ -288,7 +288,7 @@ class RomHeader {
         # 0x80371240 are rejected: the rest of the header would be garbage (or fail with a confusing enum error).
         $first = $buffer[0x0..0x3] -join ','
         if ($first -eq '55,128,64,18' -or $first -eq '64,18,55,128') {
-            throw "This ROM seems to be byte-swapped (v64) or word-swapped (n64). Convert it to big-endian (z64) first."
+            throw 'This ROM seems to be byte-swapped (v64) or word-swapped (n64). Convert it to big-endian (z64) first.'
         }
         return [RomHeader]$buffer
     }

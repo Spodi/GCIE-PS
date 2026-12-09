@@ -37,8 +37,8 @@ GameCube Image Extractor - PowerShell Script v25.04.04
     SOFTWARE.
 #>
 
-Using Module '.\GC.psm1'
-Using Module '.\N64.psm1'
+using module '.\GC.psm1'
+using module '.\N64.psm1'
 
 [CmdletBinding(PositionalBinding = $false, DefaultParameterSetName = 'Default')]
 param (
@@ -57,7 +57,7 @@ param (
     [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder
 )
 
-Begin {
+begin {
     $erroroccured = $false
 
     # Errors from class methods come wrapped in other exceptions. This returns the message of the innermost one.
@@ -73,7 +73,7 @@ Begin {
     function Get-OutputRelativePath {
         param($Entry)
         $leaf = $Entry.Name
-        if ([System.IO.Path]::GetExtension($leaf) -EQ '.n64') {
+        if ([System.IO.Path]::GetExtension($leaf) -eq '.n64') {
             $leaf = [System.IO.Path]::ChangeExtension($leaf, '.z64')
         }
         $dir = $Entry.RelativePath.Trim('/')
@@ -127,7 +127,7 @@ Begin {
         'zelda2e.n64'      = 'TLoZ-MM-GC-US.z64'        # Majoras Mask US
     }
 }
-Process {
+process {
     if (!(Test-Path -LiteralPath $fileIn -PathType Leaf)) {
         Write-Error "File `"$fileIn`" not found!"
         $erroroccured = $true
@@ -166,7 +166,7 @@ Process {
             #SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash
         } | Format-List | Out-String).Trim() | Out-Host
 
-        $list = $Disc.GetAllEntries() | & { Process { if ($_ -is [FileEntry]) { $_ } } }
+        $list = $Disc.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
         Write-Host '--------------------' -ForegroundColor Cyan
 
         # Updates the list of compatible hashes in the background while the files are extracted.
@@ -261,14 +261,14 @@ Process {
                 if (Test-Path -LiteralPath $_ -PathType Leaf) {
                     $header = $null
                     $File = [System.IO.FileInfo] $_
-                    if ($File.Extension -EQ '.z64') {
+                    if ($File.Extension -eq '.z64') {
                         try { $header = [N64.RomHeader]::Read($File) }
                         catch {
                             Write-Error 'Error while reading N64 Rom file.'
                             Write-Verbose $_
                         }
                     }
-                 ([PSCustomObject]@{
+                    ([PSCustomObject]@{
                         Name       = $File.Name
                         Path       = $File.Directory
                         SHA1       = (Get-FileHash $File -Algorithm SHA1).Hash
@@ -284,7 +284,7 @@ Process {
         }
     }
 }
-End {
-    if ($erroroccured) { EXIT 1 }
-    EXIT
+end {
+    if ($erroroccured) { exit 1 }
+    exit
 }
