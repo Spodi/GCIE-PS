@@ -33,6 +33,10 @@ param (
 )
 
 Begin {
+    # The cache files always live next to this script, no matter what the current folder is.
+    $RateLimitFile = Join-Path $PSScriptRoot 'GitHub_RateLimits.json'
+    $HashFile = Join-Path $PSScriptRoot 'HMHashes.json'
+
     function Invoke-GitHubRestRequest {
         [CmdletBinding()]
         param(
@@ -58,11 +62,11 @@ Begin {
         $ProgressPreference = 'SilentlyContinue'
         $rates = [GitHub_RateLimits]::new()
     
-        if (Test-Path -LiteralPath 'GitHub_RateLimits.json' -PathType Leaf) {
-            [GitHub_RateLimits]$rates = Get-Content 'GitHub_RateLimits.json' | ConvertFrom-Json
+        if (Test-Path -LiteralPath $RateLimitFile -PathType Leaf) {
+            [GitHub_RateLimits]$rates = Get-Content -LiteralPath $RateLimitFile | ConvertFrom-Json
         }
         else {
-            $rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json | Out-File 'GitHub_RateLimits.json'
+            $rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json | Out-File -LiteralPath $RateLimitFile
         }
         $now = [DateTimeOffset]::('now')
         if ($rates.remaining -le 0 -and $rates.next -gt $now) {
@@ -118,7 +122,7 @@ Begin {
             else { $RequestError = $_ }
         }
     
-        $rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json | Out-File 'GitHub_RateLimits.json'
+        $rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json | Out-File -LiteralPath $RateLimitFile
     
         if ($RequestError) {
             if ($rates.remaining -lt 0) {
@@ -179,8 +183,8 @@ Begin {
     }
 
     function Get-HMHashes {
-        if (Test-Path -LiteralPath 'HMHashes.json') {
-            $Data = Get-Content -LiteralPath 'HMHashes.json' | ConvertFrom-Json
+        if (Test-Path -LiteralPath $HashFile) {
+            $Data = Get-Content -LiteralPath $HashFile | ConvertFrom-Json
         }
         $now = [DateTimeOffset]::('now')
         if ($Data.Hashes -and ([DateTimeOffset]$Data.lastUpdate.AddHours(1) -gt $now)) {
@@ -205,7 +209,7 @@ Begin {
                 Hashes = $Hashes
                 lastUpdate = $now
             } 
-            $Data | ConvertTo-Json | Out-File 'HMHashes.json'
+            $Data | ConvertTo-Json | Out-File -LiteralPath $HashFile
             return $Data
             
         }
