@@ -2,7 +2,7 @@
 .DESCRIPTION
 Extracts or lists files from an uncompressed GameCube image (uncompressed gcm/iso). As this was originally written for "Harbor Masters 64" ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the gcm/iso by name or just list its file system.
 
-Extracted files and file lists are written to the current folder.
+Extracted files and file lists are written to the current folder. Existing files are never overwritten (a warning is shown and the file is skipped).
 
 Requires you to install .NET and Powershell on MacOS and Linux (untested, but should work).
 
@@ -47,7 +47,7 @@ param (
     [Parameter(ParameterSetName = 'List', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'Default', Position = 0, Mandatory)]
     [string]$fileIn,
-    # Extracts all files where their full name (path + name) matches this Regular Expression.
+    # Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the current folder.
     [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string]$Extract,
     # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the current folder.
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
@@ -57,6 +57,54 @@ param (
 
 Begin {
     $erroroccured = $null
+
+    # Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension .n64 changed to .z64.
+    # Files inside a .tgc go into a folder named like the .tgc, but without its extension (so it can't clash with the .tgc file itself).
+    function Get-OutputRelativePath {
+        param($Entry)
+        $leaf = $Entry.Name
+        if ([System.IO.Path]::GetExtension($leaf) -EQ '.n64') {
+            $leaf = [System.IO.Path]::ChangeExtension($leaf, '.z64')
+        }
+        $dir = $Entry.RelativePath.Trim('/')
+        if ($Entry.ParentFile) {
+            # (ChangeExtension with $null is not used here: PowerShell turns $null into an empty string and then the "." stays)
+            $tgcDir = [regex]::Replace((Get-OutputRelativePath $Entry.ParentFile), '\.[^./]*$', '')
+            $dir = if ($dir) { $tgcDir + '/' + $dir } else { $tgcDir }
+        }
+        if ($dir) { return $dir + '/' + $leaf }
+        return $leaf
+    }
+
+    # Extracts one file from the (already open) image below $OutDir. Never overwrites: warns and returns nothing instead.
+    # Any other error is reported too, but does not stop the script, so the remaining files still get extracted.
+    function Export-Entry {
+        param($Entry, [string]$RelativePath, [string]$OutDir, [System.IO.FileStream]$Stream)
+        try {
+            $target = [System.IO.Path]::GetFullPath((Join-Path $OutDir $RelativePath))
+            $root = [System.IO.Path]::GetFullPath($OutDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+            # Names come from the image. Don't let them (e.g. with "..") point outside of the output folder.
+            if (!$target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "The path `"$RelativePath`" points outside of the output folder."
+            }
+            return $Entry.WriteFile($Stream, $target, $false)
+        }
+        catch {
+            $e = $_.Exception
+            $exists = $false
+            while ($e) {
+                if ($e -is [FileAlreadyExistsException]) { $exists = $true; break }
+                $e = $e.InnerException
+            }
+            if ($exists) {
+                Write-Warning "Skipped `"$RelativePath`": the file already exists."
+            }
+            else {
+                Write-Error "Could not extract `"$($Entry.FullName)`": $($_.Exception.Message)" -ErrorAction 'Continue'
+                $script:erroroccured = $true
+            }
+        }
+    }
 
     # File names (inside the image) of the ROMs that are extracted by default -> name of the extracted file.
     $knownRoms = @{
@@ -84,6 +132,7 @@ Process {
     $Stream = $null
     $RSHashes = $null
     $RSHashesHandle = $null
+    $extractedFiles = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
 
     try {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
@@ -132,16 +181,12 @@ Process {
         }
 
         elseif ($Extract) {
-            $List = $List | Where-Object 'FullName' -Match $Extract
-            if ($List) {
-                $extractedFiles = $List | & { Process {
-                        if ([System.IO.Path]::GetExtension($_.Name) -EQ '.n64') {
-                            $_.WriteFile($Stream, (Join-Path $OutDir ([System.IO.Path]::ChangeExtension($_.Name, '.z64'))), $true)
-                        }
-                        else {
-                            $_.WriteFile($Stream, (Join-Path $OutDir $_.Name), $true)
-                        }
-                    } }
+            $selected = @($list | Where-Object 'FullName' -Match $Extract)
+            if ($selected) {
+                foreach ($entry in $selected) {
+                    $file = Export-Entry $entry (Get-OutputRelativePath $entry) $OutDir $Stream
+                    if ($file) { $extractedFiles.Add($file) }
+                }
             }
             else {
                 Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
@@ -150,10 +195,11 @@ Process {
 
         else {
             $found = $false
-            $extractedFiles = foreach ($entry in $list) {
+            foreach ($entry in $list) {
                 if ($knownRoms.ContainsKey($entry.Name)) {
                     $found = $true
-                    $entry.WriteFile($Stream, (Join-Path $OutDir $knownRoms[$entry.Name]), $true)
+                    $file = Export-Entry $entry $knownRoms[$entry.Name] $OutDir $Stream
+                    if ($file) { $extractedFiles.Add($file) }
                 }
             }
             if (!$found) {
@@ -180,7 +226,7 @@ Process {
         }
     }
 
-    if ($extractedFiles) {
+    if ($extractedFiles.Count) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
             $extractedFiles | & $HashScript -nopause | Write-Output
         }
