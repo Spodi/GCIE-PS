@@ -191,7 +191,7 @@ class LibultraVersion {
 class RomHeader {
     [ValidateCount(0x4, 0x4)][byte[]] $PI_BSD_DOM1_Configuration_Flags # Should be 0x80371240 for official ROMs. This is NOT an indicator for endianess, but flags for the max read speed on the catridge!
     [uint32] $RawClockRate # Should be 0x0000000F except for a few selected ROMs.
-    [uint32] $ClockRate # Should be 0 except for a few selected ROMs. 0 defaults to 45637500 in libultra. (45637500 * 2 = 93750000 Hz)
+    [uint32] $ClockRate # Count register rate as libultra uses it: (RawClockRate AND 0xFFFFFFF0), 0 replaced by 62500000, times 0.75. The standard RawClockRate 0x0F gives 46875000. See https://n64brew.dev/wiki/ROM_Header
     [uint32] $BootAdress
     [LibultraVersion] $LibultraVersion
     [uint64] $CheckCode
@@ -263,5 +263,10 @@ class RomHeader {
 
 }
 Update-TypeData -TypeName 'RomHeader' -MemberName 'ClockRate' -MemberType ScriptProperty -Value {
-    return ($this.RawClockRate -band 0xFFFFFFF0) * 0.75
+    $rate = [uint32]($this.RawClockRate -band 0xFFFFFFF0)
+    if ($rate -eq 0) {
+        $rate = 62500000    # libultra uses this default if the masked value is 0
+    }
+    # The Count register ticks every 2 CPU cycles and the CPU runs at 1.5x the given rate, hence * 0.75
+    return [uint32]($rate * 0.75)
 } -Force
