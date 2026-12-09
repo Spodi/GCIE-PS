@@ -197,7 +197,7 @@ class RomHeader {
     [uint64] $CheckCode
     [ValidateCount(0x8, 0x8)][byte[]] $Unknown1
     [string] $GameName
-    [ValidateCount(0x7, 0x7)][byte[]] $HombrewConfig
+    [ValidateCount(0x7, 0x7)][byte[]] $HomebrewConfig # Reserved by Nintendo. The homebrew "Advanced ROM Header" uses 0x34-0x37 for controllers 1-4 (only if the game ID is "ED", then Version is a save type bitfield).
     [GameCode] $GameCode
     [byte] $Version
 
@@ -212,7 +212,7 @@ class RomHeader {
         $this.CheckCode = [N64BitConverter]::ReadUInt64BigEndian($value[0x0010..0x0017])
         $this.Unknown1 = $value[0x0018..0x001f]
         $this.GameName = [System.Text.Encoding]::GetEncoding(932).GetString($value[0x0020..0x0033]).Trim([char]0).Trim()
-        $this.HombrewConfig = $value[0x0034..0x003a]
+        $this.HomebrewConfig = $value[0x0034..0x003a]
         $this.GameCode = [byte[]]$value[0x003b..0x003e]
         $this.Version = $value[0x003F]
     }
