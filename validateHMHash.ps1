@@ -245,7 +245,7 @@ Process {
             Write-Output ([PSCustomObject]@{
                     Name       = $File.Name
                     Path       = $File.Directory
-                    SHA1       = (Get-FileHash $File -Algorithm SHA1).Hash
+                    SHA1       = $FileHash.Hash
                     N64_Header = $header
                     HM_Game    = $HM_Game
                     HM_Type    = $Compat.name
