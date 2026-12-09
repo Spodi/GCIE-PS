@@ -163,7 +163,8 @@ class ImageFile {
 class GameCode {
     [string] $SystemID
     [string] $GameID
-    [RegionCode] $RegionCode
+    [string] $RegionCode    # The code character exactly as stored (e.g. "E"), also if it is not in the RegionCode enum.
+    [string] $Region        # Name of the region from the RegionCode enum, "Unknown" if the code is not in there (ScriptProperty, see below).
 
     GameCode() {
 
@@ -171,7 +172,12 @@ class GameCode {
 
     GameCode([hashtable]$Properties) {
         foreach ($Property in $Properties.Keys) {
-            $this.$Property = $Properties.$Property
+            $value = $Properties.$Property
+            # A RegionCode enum value is accepted too, but stored as its code character
+            if ($Property -eq 'RegionCode' -and $value -is [RegionCode]) {
+                $value = [string][char][int]$value
+            }
+            $this.$Property = $value
         }
     }
 
@@ -179,13 +185,32 @@ class GameCode {
         $sjis = [System.Text.Encoding]::GetEncoding(932)
         $this.SystemID = $sjis.GetString($value[0])
         $this.GameID = $sjis.GetString($value[1..2])
-        $this.RegionCode = $value[3]
+        # [char] keeps the byte value as it is (no decoding), so unknown codes are not lost or replaced.
+        $this.RegionCode = [string][char]$value[3]
     }
 
     [string]ToString() {
-        return $this.SystemID + $this.GameID + [System.Text.Encoding]::GetEncoding(932).GetString($this.RegionCode)
+        return $this.SystemID + $this.GameID + $this.RegionCode
+    }
+
+    # Returns the name of a region code from the RegionCode enum of this module, "Unknown" if it isn't in there.
+    static [string]GetRegionName([string]$Code) {
+        if ($null -eq $Code -or $Code.Length -ne 1) {
+            return 'Unknown'
+        }
+        $number = [int][char]$Code    # Enum.IsDefined needs the underlying type of the enum, which is always [int] in PowerShell 5.1
+        if ([Enum]::IsDefined([RegionCode], $number)) {
+            return ([RegionCode]$number).ToString()
+        }
+        return 'Unknown'
     }
 }
+Update-TypeData -TypeName 'GameCode' -MemberName 'Region' -MemberType ScriptProperty -Value {
+    # GC.psm1 and N64.psm1 both define a class "GameCode" and type data is stored by type name, so the module loaded last
+    # provides this script block for both classes. Calling the static method of the object's own class keeps the lookup in its own enum.
+    $type = $this.GetType()
+    return $type::GetRegionName($this.RegionCode)
+} -Force
 
 class DiscHeader {
     [GameCode] $GameCode
