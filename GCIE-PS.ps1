@@ -56,7 +56,15 @@ param (
 )
 
 Begin {
-    $erroroccured = $null
+    $erroroccured = $false
+
+    # Errors from class methods come wrapped in other exceptions. This returns the message of the innermost one.
+    function Get-InnerMessage {
+        param($ErrorRecord)
+        $e = $ErrorRecord.Exception
+        while ($e.InnerException) { $e = $e.InnerException }
+        return $e.Message
+    }
 
     # Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension .n64 changed to .z64.
     # Files inside a .tgc go into a folder named like the .tgc, but without its extension (so it can't clash with the .tgc file itself).
@@ -100,7 +108,7 @@ Begin {
                 Write-Warning "Skipped `"$RelativePath`": the file already exists."
             }
             else {
-                Write-Error "Could not extract `"$($Entry.FullName)`": $($_.Exception.Message)" -ErrorAction 'Continue'
+                Write-Error "Could not extract `"$($Entry.FullName)`": $(Get-InnerMessage $_)" -ErrorAction 'Continue'
                 $script:erroroccured = $true
             }
         }
@@ -121,6 +129,7 @@ Begin {
 Process {
     if (!(Test-Path -LiteralPath $fileIn -PathType Leaf)) {
         Write-Error "File `"$fileIn`" not found!"
+        $erroroccured = $true
         return
     }
     # Relative paths are relative to the PowerShell location. .NET resolves them against the working directory of the process instead, which can differ.
@@ -141,8 +150,7 @@ Process {
             $Disc = [GC.Disc]$Stream
         }
         catch {
-            Write-Error 'Error while reading GC Rom file.'
-            Write-Verbose $_
+            Write-Error "Error while reading GC Rom file: $(Get-InnerMessage $_)"
             $erroroccured = $true
             return
         }
@@ -181,7 +189,13 @@ Process {
         }
 
         elseif ($Extract) {
-            $selected = @($list | Where-Object 'FullName' -Match $Extract)
+            # -ErrorAction Stop: otherwise an invalid regular expression only prints an error for every file and carries on
+            try { $selected = @($list | Where-Object 'FullName' -Match $Extract -ErrorAction Stop) }
+            catch {
+                Write-Error "Invalid regular expression `"$Extract`": $(Get-InnerMessage $_)"
+                $erroroccured = $true
+                return
+            }
             if ($selected) {
                 foreach ($entry in $selected) {
                     $file = Export-Entry $entry (Get-OutputRelativePath $entry) $OutDir $Stream
