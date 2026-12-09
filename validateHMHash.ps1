@@ -238,6 +238,7 @@ Process {
             }
             $FileHash = Get-FileHash $File -Algorithm SHA1
             $Compat = $HMhashes | Where-Object sha1 -EQ $FileHash.Hash
+            $HM_Game = $null    # reset for every file, otherwise a file without a match shows the game of the previous file
             if ($compat) {
                 $HM_Game = $compat.Game + ' (' + $compat.version + ')'
             }
