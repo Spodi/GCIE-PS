@@ -59,14 +59,6 @@ Begin {
     $erroroccured = $null
 }
 Process {
-    $RSHashes = [powershell]::Create()
-    $RSHashes.Runspace.SessionStateProxy.SetVariable('Root', $PSScriptRoot)
-    [void]$RSHashes.AddScript({
-            if ((Test-Path 'validateHMHash.ps1' -PathType Leaf) -and -not (Test-Path 'HMHashes.json' -PathType Leaf)) {
-                . 'validateHMHash.ps1' -UpdateHashes
-            }
-        })
-
     if (!(Test-Path -LiteralPath $fileIn -PathType Leaf)) {
         Write-Error "File `"$fileIn`" not found!"
         return
@@ -77,9 +69,9 @@ Process {
     $OutDir = (Get-Location).ProviderPath
     $HashScript = Join-Path $PSScriptRoot 'validateHMHash.ps1'
 
-    $RSHashesHandle = $RSHashes.BeginInvoke()
-
     $Stream = $null
+    $RSHashes = $null
+    $RSHashesHandle = $null
 
     try {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
@@ -103,6 +95,15 @@ Process {
 
         $list = $Disc.GetAllEntries() | & { Process { if ($_ -is [FileEntry]) { $_ } } }
         Write-Host '--------------------' -ForegroundColor Cyan
+
+        # Updates the list of compatible hashes in the background while the files are extracted.
+        # A new runspace starts in the working directory of the process, not in the current PowerShell location, so only absolute paths are used there.
+        if (!$ListFiles -and (Test-Path -LiteralPath $HashScript -PathType Leaf)) {
+            $RSHashes = [powershell]::Create()
+            $RSHashes.Runspace.SessionStateProxy.SetVariable('HashScript', $HashScript)
+            [void]$RSHashes.AddScript({ & $HashScript -UpdateHashes })
+            $RSHashesHandle = $RSHashes.BeginInvoke()
+        }
 
         if ($ListFiles) {
             switch ($ListFiles) {
@@ -225,15 +226,22 @@ Process {
 
         # Done with the image.
         $Stream.Dispose()
+
+        if ($RSHashes) {
+            [void]$RSHashes.EndInvoke($RSHashesHandle)
+            $RSHashes.Runspace.Close()
+            $RSHashes.Dispose()
+            $RSHashes = $null
+        }
     }
     finally {
         # Only still needed here if something went wrong above.
         if ($Stream) { $Stream.Dispose() }
+        if ($RSHashes) {
+            $RSHashes.Stop()
+            $RSHashes.Dispose()
+        }
     }
-
-    $RSHashes.EndInvoke($RSHashesHandle)
-    $RSHashes.Runspace.Close()
-    $RSHashes.Dispose()
 
     if ($extractedFiles) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
