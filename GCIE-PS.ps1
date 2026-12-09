@@ -13,7 +13,7 @@ There is also a C# port of this ported by xoascf (aka Amaro): https://github.com
 
 .NOTES
 GameCube Image Extractor - PowerShell Script v25.04.04
-    
+
     MIT License
 
     Copyright (C) 2024 Spodi
@@ -79,143 +79,156 @@ Process {
 
     $RSHashesHandle = $RSHashes.BeginInvoke()
 
-    $Stream = [System.IO.File]::OpenRead($fileIn)
-    try { $Disc = [GC.Disc]$Stream }
-    catch {
-        Write-Error 'Error while reading GC Rom file.'
-        Write-Verbose $_
-        $erroroccured = $true
-        return
-    }
-    Write-Host '------ Input: ------' -ForegroundColor Cyan
-    ([PSCustomObject]@{
-        Name      = $fileInfo.Name
-        Path      = $fileInfo.Directory
-        GC_Header = $Disc.ToString()
-        #SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash
-    } | Format-List | Out-String).Trim() | Out-Host
+    $Stream = $null
 
-    $list = $Disc.GetAllEntries() | & { Process { if ($_ -is [FileEntry]) { $_ } } }
-    Write-Host '--------------------' -ForegroundColor Cyan
+    try {
+        # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
+        try {
+            $Stream = [System.IO.File]::Open($fileIn, 'Open', 'Read', 'Read')
+            $Disc = [GC.Disc]$Stream
+        }
+        catch {
+            Write-Error 'Error while reading GC Rom file.'
+            Write-Verbose $_
+            $erroroccured = $true
+            return
+        }
+        Write-Host '------ Input: ------' -ForegroundColor Cyan
+        ([PSCustomObject]@{
+            Name      = $fileInfo.Name
+            Path      = $fileInfo.Directory
+            GC_Header = $Disc.ToString()
+            #SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash
+        } | Format-List | Out-String).Trim() | Out-Host
 
+        $list = $Disc.GetAllEntries() | & { Process { if ($_ -is [FileEntry]) { $_ } } }
+        Write-Host '--------------------' -ForegroundColor Cyan
 
-    if ($ListFiles) {
-        switch ($ListFiles) {
-            'Object' {
-                $list | Sort-Object FileOffset | Write-Output 
-            }
-            'json' {
-                $list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | ConvertTo-Json | Out-File -LiteralPath (Join-Path $OutDir 'FileList.json')
-            }
-            'Text' {
+        if ($ListFiles) {
+            switch ($ListFiles) {
+                'Object' {
+                    $list | Sort-Object FileOffset | Write-Output
+                }
+                'json' {
+                    $list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | ConvertTo-Json | Out-File -LiteralPath (Join-Path $OutDir 'FileList.json')
+                }
+                'Text' {
             ($list | Select-Object FileOffset, Size, Path, Name | Sort-Object FileOffset | Format-Table | Out-String).Trim() | Out-File -LiteralPath (Join-Path $OutDir 'FileList.txt')
+                }
             }
         }
-    }
 
-    elseif ($Extract) {
-        $List = $List | Where-Object 'FullName' -Match $Extract
-        if ($List) {
-            $extractedFiles = $List | & { Process {
-                    if ([System.IO.Path]::GetExtension($_.Name) -EQ '.n64') {
-                        $_.WriteFile((Join-Path $OutDir ([System.IO.Path]::ChangeExtension($_.Name, '.z64'))), $true)
-                    }
-                    else {
-                        $_.WriteFile((Join-Path $OutDir $_.Name), $true)
-                    }
-                } }
-        }
-        else {
-            Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
-        }
-    }
-
-    else {
-
-        if ($list) {
-            $extractedFiles = & {
-                switch ($list) {
-
-                    { $_.name -eq 'zlp_f.n64' } {
-                        # Ocarina of Time EU
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-EU.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+        elseif ($Extract) {
+            $List = $List | Where-Object 'FullName' -Match $Extract
+            if ($List) {
+                $extractedFiles = $List | & { Process {
+                        if ([System.IO.Path]::GetExtension($_.Name) -EQ '.n64') {
+                            $_.WriteFile($Stream, (Join-Path $OutDir ([System.IO.Path]::ChangeExtension($_.Name, '.z64'))), $true)
                         }
-                    }
-                
-                    { $_.name -eq 'urazlp_f.n64' } {
-                        # Ocarina of Time - Master Quest EU
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-MQ-GC-EU.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                        else {
+                            $_.WriteFile($Stream, (Join-Path $OutDir $_.Name), $true)
                         }
-                    }
-
-                    { $_.name -eq 'zle_f.n64' } {
-                        # Ocarina of Time US
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-US.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
-                        }
-                    }
-                
-                    { $_.name -eq 'urazle_f.n64' } {
-                        # Ocarina of Time - Master Quest US
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-MQ-GC-US.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
-                        }
-                    }
-
-                    { $_.name -eq 'zlj_f.n64' } {
-                        # Ocarina of Time JP
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-JP.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
-                        }
-                    }
-                
-                    { $_.name -eq 'urazlj_f.n64' } {
-                        # Ocarina of Time - Master Quest JP
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-MQ-GC-JP.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
-                        }
-                    }
-
-                    { $_.name -eq '120903_zelda.n64' } {
-                        # Ocarina of Time Collectors Edition JP
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-OoT-GC-CE-JP.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
-                        }
-                    }
-                
-                
-
-                    { $_.name -eq 'zelda2e.n64' } {
-                        # Majoras Mask US
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-MM-GC-US.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_  -ErrorAction 'Continue'
-                        }
-                    }
-
-                    { $_.name -eq 'zelda2e.n64' } {
-                        # Majoras Mask US
-                        try { $_.WriteFile((Join-Path $OutDir 'TLoZ-MM-GC-US.z64'), $true) }
-                        catch [FileAlreadyExistsException] {
-                            Write-Error -ErrorRecord $_  -ErrorAction 'Continue'
-                        }
-                    }
-
-                } 
+                    } }
+            }
+            else {
+                Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
             }
         }
+
         else {
-            Write-Host "Couldn't find any PAL OoT, PAL MQ or NTSC-U MM ROM."
+
+            if ($list) {
+                $extractedFiles = & {
+                    switch ($list) {
+
+                        { $_.name -eq 'zlp_f.n64' } {
+                            # Ocarina of Time EU
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-GC-EU.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+                
+                        { $_.name -eq 'urazlp_f.n64' } {
+                            # Ocarina of Time - Master Quest EU
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-MQ-GC-EU.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+
+                        { $_.name -eq 'zle_f.n64' } {
+                            # Ocarina of Time US
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-GC-US.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+                
+                        { $_.name -eq 'urazle_f.n64' } {
+                            # Ocarina of Time - Master Quest US
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-MQ-GC-US.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+
+                        { $_.name -eq 'zlj_f.n64' } {
+                            # Ocarina of Time JP
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-GC-JP.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+                
+                        { $_.name -eq 'urazlj_f.n64' } {
+                            # Ocarina of Time - Master Quest JP
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-MQ-GC-JP.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+
+                        { $_.name -eq '120903_zelda.n64' } {
+                            # Ocarina of Time Collectors Edition JP
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-OoT-GC-CE-JP.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_ -ErrorAction 'Continue'
+                            }
+                        }
+                
+                
+
+                        { $_.name -eq 'zelda2e.n64' } {
+                            # Majoras Mask US
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-MM-GC-US.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_  -ErrorAction 'Continue'
+                            }
+                        }
+
+                        { $_.name -eq 'zelda2e.n64' } {
+                            # Majoras Mask US
+                            try { $_.WriteFile($Stream, (Join-Path $OutDir 'TLoZ-MM-GC-US.z64'), $true) }
+                            catch [FileAlreadyExistsException] {
+                                Write-Error -ErrorRecord $_  -ErrorAction 'Continue'
+                            }
+                        }
+
+                    } 
+                }
+            }
+            else {
+                Write-Host "Couldn't find any PAL OoT, PAL MQ or NTSC-U MM ROM."
+            }
         }
+
+        # Done with the image.
+        $Stream.Dispose()
+    }
+    finally {
+        # Only still needed here if something went wrong above.
+        if ($Stream) { $Stream.Dispose() }
     }
 
     $RSHashes.EndInvoke($RSHashesHandle)
