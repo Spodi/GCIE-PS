@@ -40,7 +40,7 @@ enum RegionCode {
     NorthAmerica = 0x45 #E
     France = 0x46 #F
     Gateway_NTSC = 0x47 #G
-    Unknown_H = 0x48 #H
+    Netherlands = 0x48 #H
     Italy = 0x49 #I
     Japan = 0x4a #J
     Korea = 0x4b #K
