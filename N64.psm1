@@ -63,10 +63,10 @@ enum RegionCode {
     Europe_Z = 0x5a #Z
 }
 
-Class N64BitConverter {
-    static [uint32]ReadUInt32BigEndian([byte[]]$source) {       
+class N64BitConverter {
+    static [uint32]ReadUInt32BigEndian([byte[]]$source) {
         if ($source.count -ne 4) {
-            Throw 'Source Byte Array must contain exact 4 bytes!'
+            throw 'Source Byte Array must contain exact 4 bytes!'
         }
         [byte[]]$value = $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
@@ -82,20 +82,17 @@ Class N64BitConverter {
         return $value
     }
 
-    static [uint64]ReadUInt64BigEndian([byte[]]$source) {       
+    static [uint64]ReadUInt64BigEndian([byte[]]$source) {
         if ($source.count -ne 8) {
-            Throw 'Source Byte Array must contain exact 8 bytes!'
+            throw 'Source Byte Array must contain exact 8 bytes!'
         }
-        [Byte[]]$value = [byte[]]::new(1) + $source.Clone()
+        [byte[]]$value = $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
             [Array]::Reverse($value)
         }
         return [System.BitConverter]::ToUInt64($value, 0)
     }
     static [byte[]]WriteUInt64BigEndian([uint64]$source) {
-        if ($source -gt 18446744073709551615) {
-            Throw 'Source exceeds the maximum value of 18446744073709551615!'
-        }
         $value = [System.BitConverter]::GetBytes($source)
         if ([System.BitConverter]::IsLittleEndian) {
             [Array]::Reverse($value)
