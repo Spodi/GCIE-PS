@@ -104,6 +104,42 @@ Class N64BitConverter {
     }
 }
 
+# Stream handling used by all classes in this module (same rules as in GC.psm1):
+#  - Methods that take a PATH open the ROM themselves (once) and close it again.
+#  - Methods that take a FileStream only BORROW it: they never close, reopen or store it.
+# Not named "ImageFile" like in GC.psm1, because both modules are loaded together and the names would clash.
+class RomFile {
+    # Opens a ROM for reading. Relative paths are resolved against the PowerShell location (not the .NET working directory).
+    static [System.IO.FileStream]Open([string]$Path) {
+        if (-not [System.IO.Path]::IsPathRooted($Path)) {
+            $Path = Join-Path (Get-Location).ProviderPath $Path
+        }
+        return [System.IO.File]::Open([System.IO.Path]::GetFullPath($Path), 'Open', 'Read', 'Read')
+    }
+
+    static [void]AssertReadable([System.IO.FileStream]$Stream) {
+        if (!$Stream.CanRead) {
+            throw [System.ArgumentException]::new('The stream is closed. Pass an open stream or use the overload that takes a path.')
+        }
+        if (!$Stream.CanSeek) {
+            throw [System.ArgumentException]::new('The stream is not seekable.')
+        }
+    }
+
+    # Reads until $Count bytes are in the buffer or the end of the stream is reached.
+    # (Stream.Read is allowed to return fewer bytes than requested even if more data follows.)
+    # Returns the number of bytes read. This is only smaller than $Count at the end of the stream.
+    static [int]ReadBlock([System.IO.FileStream]$Stream, [byte[]]$Buffer, [int]$Count) {
+        $total = 0
+        while ($total -lt $Count) {
+            $n = $Stream.Read($Buffer, $total, $Count - $total)
+            if ($n -le 0) { break }
+            $total += $n
+        }
+        return $total
+    }
+}
+
 class GameCode {
     [string] $SystemID
     [string] $GameID
@@ -156,7 +192,6 @@ class LibultraVersion {
 }
 
 class RomHeader {
-    hidden [System.IO.Filestream] $FileStream
     [ValidateCount(0x4, 0x4)][byte[]] $PI_BSD_DOM1_Configuration_Flags # Should be 0x80371240 for official ROMs. This is NOT an indicator for endianess, but flags for the max read speed on the catridge!
     [uint32] $RawClockRate # Should be 0x0000000F except for a few selected ROMs.
     [uint32] $ClockRate # Should be 0 except for a few selected ROMs. 0 defaults to 45637500 in libultra. (45637500 * 2 = 93750000 Hz)
@@ -206,33 +241,27 @@ class RomHeader {
         return "$($this.GameCode) - $($this.GameName)"
     }
 
+    # Opens the ROM itself (once) and closes it again.
     static [RomHeader]Read([string]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $Stream.Dispose()
-        return [RomHeader]::Read($Stream)
+        $Stream = [RomFile]::Open($File)
+        try { return [RomHeader]::Read($Stream) }
+        finally { $Stream.Dispose() }
     }
     static [RomHeader]Read([System.IO.FileInfo]$File) {
-        $Stream = [System.IO.File]::OpenRead($File)
-        $Stream.Dispose()
-        return [RomHeader]::Read($Stream)
+        return [RomHeader]::Read($File.FullName)
     }
 
-    static [RomHeader]Read([System.IO.Filestream]$Stream) {
-        $WasClosed = $false
-        if (!$Stream.CanRead) {
-            $WasClosed = $true
-            $Stream = [System.IO.File]::OpenRead($Stream.Name)
-        }
+    # Borrows the stream: does not close, reopen or store it.
+    static [RomHeader]Read([System.IO.FileStream]$Stream) {
+        [RomFile]::AssertReadable($Stream)
+
         $buffer = [byte[]]::new(0x40)
         [void]$Stream.Seek(0, 0)
-        [void]$Stream.Read($buffer, 0, 0x40)
-
-        $Disc = [RomHeader]$buffer
-        $Disc.FileStream = $Stream
-        if ($WasClosed) {
-            $Stream.Dispose()
+        $read = [RomFile]::ReadBlock($Stream, $buffer, 0x40)
+        if ($read -lt 0x40) {
+            throw 'Unexpected end of file while reading the ROM header. The ROM may be truncated.'
         }
-        return $Disc
+        return [RomHeader]$buffer
     }
 
 }
