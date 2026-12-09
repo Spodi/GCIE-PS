@@ -426,6 +426,16 @@ class FSEntry {
     }
 
     static [FSEntry[]]Read([System.IO.FileStream]$Stream, [uint32]$FSTOffset, [uint32]$FSTSize, [int32]$TGCOffsetShift, [FSEntry]$ParentFile) {
+        return [FSEntry]::Read($Stream, $FSTOffset, $FSTSize, $TGCOffsetShift, $ParentFile, $true)
+    }
+
+    # $ReadTGC: $true  = every *.tgc file is read as an embedded image and returned as [TGC] (its entries are reachable via GetAllEntries()).
+    #           $false = *.tgc files stay plain [FileEntry] objects, their file system is not read.
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [DiscHeader]$Header, [bool]$ReadTGC) {
+        return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, 0, $null, $ReadTGC)
+    }
+
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [uint32]$FSTOffset, [uint32]$FSTSize, [int32]$TGCOffsetShift, [FSEntry]$ParentFile, [bool]$ReadTGC) {
         [ImageFile]::AssertReadable($Stream)
         $image = $Stream.Name
 
@@ -481,7 +491,7 @@ class FSEntry {
         $FSTStringTable = [byte[]]::new($StringTableSize)
         [void][ImageFile]::ReadBlock($Stream, $FSTStringTable, $FSTStringTable.Length)
 
-        # One pass: name from the string table, path, and reading the TGC.
+        # One pass: name from the string table, path, and (optionally) reading the TGC.
         # The FST is in index order and a directory always comes before its children, so the path of the parent
         # is already known when its children are processed. That keeps the entries in index order (no grouping/sorting).
         # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same.
@@ -503,7 +513,7 @@ class FSEntry {
                 if ($_ -is [DirectoryEntry]) { $dirPath[[int]$_.Index] = $_.RelativePath + $_.Name + '/' }
 
                 # Read the TGC. The stream is still open here, so it is simply handed down (no reopening).
-                if ($_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
+                if ($ReadTGC -and $_ -is [FileEntry] -and $_.Name -match '\.tgc$') {
                     $entry = $_    # in catch $_ is the ErrorRecord
                     try { [TGC]::new($Stream, $entry) }
                     catch {
@@ -763,25 +773,40 @@ class Disc {
     # --- Path: opens the image once and closes it again ---
     Disc([string]$File) {
         $Stream = [ImageFile]::Open($File)
-        try { $this.Init($Stream) }
+        try { $this.Init($Stream, $true) }
         finally { $Stream.Dispose() }
     }
 
     Disc([System.IO.FileInfo]$File) {
         $Stream = [ImageFile]::Open($File.FullName)
-        try { $this.Init($Stream) }
+        try { $this.Init($Stream, $true) }
         finally { $Stream.Dispose() }
     }
 
     # --- Stream: borrowed, the caller closes it. The entries only remember the path, not the stream. ---
     Disc([System.IO.FileStream]$Stream) {
-        $this.Init($Stream)
+        $this.Init($Stream, $true)
     }
 
-    hidden [void]Init([System.IO.FileStream]$Stream) {
+    # --- Same three, with $ReadTGC (see FSEntry::Read). The constructors above read TGCs ($true). ---
+    Disc([string]$File, [bool]$ReadTGC) {
+        $Stream = [ImageFile]::Open($File)
+        try { $this.Init($Stream, $ReadTGC) }
+        finally { $Stream.Dispose() }
+    }
+    Disc([System.IO.FileInfo]$File, [bool]$ReadTGC) {
+        $Stream = [ImageFile]::Open($File.FullName)
+        try { $this.Init($Stream, $ReadTGC) }
+        finally { $Stream.Dispose() }
+    }
+    Disc([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
+        $this.Init($Stream, $ReadTGC)
+    }
+
+    hidden [void]Init([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
         [ImageFile]::AssertReadable($Stream)
         $this.Header = [DiscHeader]::Read($Stream)
-        $this.Entries = [FSEntry]::Read($Stream, $this.Header)
+        $this.Entries = [FSEntry]::Read($Stream, $this.Header, $ReadTGC)
     }
 
     [string]ToString() {

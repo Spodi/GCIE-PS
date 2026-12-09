@@ -52,7 +52,9 @@ param (
     # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the current folder.
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
     # Does not pause to keep the console open after extraction (useful for automation).
-    [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause
+    [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
+    # Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
+    [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder
 )
 
 Begin {
@@ -67,7 +69,7 @@ Begin {
     }
 
     # Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension .n64 changed to .z64.
-    # Files inside a .tgc go into a folder named like the .tgc, but without its extension (so it can't clash with the .tgc file itself).
+    # Files inside a .tgc go into a folder named like the .tgc (including its extension).
     function Get-OutputRelativePath {
         param($Entry)
         $leaf = $Entry.Name
@@ -76,8 +78,7 @@ Begin {
         }
         $dir = $Entry.RelativePath.Trim('/')
         if ($Entry.ParentFile) {
-            # (ChangeExtension with $null is not used here: PowerShell turns $null into an empty string and then the "." stays)
-            $tgcDir = [regex]::Replace((Get-OutputRelativePath $Entry.ParentFile), '\.[^./]*$', '')
+            $tgcDir = Get-OutputRelativePath $Entry.ParentFile
             $dir = if ($dir) { $tgcDir + '/' + $dir } else { $tgcDir }
         }
         if ($dir) { return $dir + '/' + $leaf }
@@ -147,7 +148,9 @@ Process {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
         try {
             $Stream = [System.IO.File]::Open($fileIn, 'Open', 'Read', 'Read')
-            $Disc = [GC.Disc]$Stream
+            # The automatic mode (no -Extract/-ListFiles) always needs the .tgc contents, the ROMs are inside of them.
+            $readTGC = [bool]($TGCAsFolder -or !($Extract -or $ListFiles))
+            $Disc = [GC.Disc]::new($Stream, $readTGC)
         }
         catch {
             Write-Error "Error while reading GC Rom file: $(Get-InnerMessage $_)"
@@ -196,13 +199,19 @@ Process {
                 $erroroccured = $true
                 return
             }
+            # With -TGCAsFolder a successfully read .tgc is a folder: it is not written as a file, only its contents are.
+            $skipped = @($selected | Where-Object { $_ -is [TGC] })
+            $selected = @($selected | Where-Object { $_ -isnot [TGC] })
+            foreach ($tgc in $skipped) {
+                Write-Host "`"$($tgc.FullName)`" is treated as a folder (-TGCAsFolder), so it is not extracted as a file. Its contents are matched on their own."
+            }
             if ($selected) {
                 foreach ($entry in $selected) {
                     $file = Export-Entry $entry (Get-OutputRelativePath $entry) $OutDir $Stream
                     if ($file) { $extractedFiles.Add($file) }
                 }
             }
-            else {
+            elseif (!$skipped) {
                 Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
             }
         }
