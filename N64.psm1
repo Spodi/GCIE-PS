@@ -25,7 +25,7 @@ N64 Header Classes v24.06.01
     SOFTWARE.
 #>
 
-# SystemIDs are probably very incomplete. Please report if it crashes cause of that.
+# SystemIDs are very incomplete, so they aren't really used (GameCode.SystemID is a plain string).
 enum SystemID {
     GamePak = 0x4e #N
     DDDisk = 0x44 #D
@@ -105,7 +105,7 @@ Class N64BitConverter {
 }
 
 class GameCode {
-    [SystemID] $SystemID
+    [string] $SystemID
     [string] $GameID
     [RegionCode] $RegionCode
 
@@ -120,13 +120,14 @@ class GameCode {
     }
 
     GameCode([Byte[]]$value) {
-        $this.SystemID = $value[0]
-        $this.GameID = [System.Text.Encoding]::GetEncoding(932).GetString($value[1..2])
+        $sjis = [System.Text.Encoding]::GetEncoding(932)
+        $this.SystemID = $sjis.GetString($value[0])
+        $this.GameID = $sjis.GetString($value[1..2])
         $this.RegionCode = $value[3]
     }
 
     [string]ToString() {
-        return [System.Text.Encoding]::GetEncoding(932).GetString($this.SystemID) + $this.GameID + [System.Text.Encoding]::GetEncoding(932).GetString($this.RegionCode)
+        return $this.SystemID + $this.GameID + [System.Text.Encoding]::GetEncoding(932).GetString($this.RegionCode)
     }
 }
 
@@ -135,9 +136,17 @@ class LibultraVersion {
     [Version] $Version
     [string] $Revision
 
+    LibultraVersion() {
+        $this.Patch = [byte[]]::new(2)
+    }
+
     LibultraVersion([Byte[]]$value) {
+        if ($value.count -ne 4) {
+            throw 'Invalid length of byte array! Must be 4 bytes long.'
+        }
         $this.Patch = $value[0x0..0x1]
-        $this.Version = [version]::new("$([Math]::Truncate($value[0x2] / 10)).$($value[0x2] / 10 - [Math]::Truncate($value[0x2] / 10))")
+        # The version is stored as one decimal number (e.g. 20 = 2.0). Integer math, so no floating point remainders end up in the minor version.
+        $this.Version = [version]::new([int][Math]::Floor($value[0x2] / 10), [int]($value[0x2] % 10))
         $this.Revision = [System.Text.Encoding]::GetEncoding(932).GetString($value[0x3])
     }
 
@@ -161,8 +170,8 @@ class RomHeader {
     [byte] $Version
 
     RomHeader([Byte[]]$value) {
-        if ($value.count -ne 0x003F) {
-            throw 'Invalid length of byte array! Must be 0x003F bytes long.'
+        if ($value.count -ne 0x0040) {
+            throw 'Invalid length of byte array! Must be 64 bytes long.'
         }
         $this.PI_BSD_DOM1_Configuration_Flags = $value[0x0000..0x0003]
         $this.RawClockRate = [N64BitConverter]::ReadUInt32BigEndian($value[0x0004..0x0007])
@@ -178,7 +187,19 @@ class RomHeader {
 
     RomHeader() {
         $this.GameCode = [GameCode]::new()
-        $this.GameCode = [LibultraVersion]::new()
+        $this.LibultraVersion = [LibultraVersion]::new()
+    }
+
+    RomHeader([hashtable]$Properties) {
+        foreach ($Property in $Properties.Keys) {
+            $this.$Property = $Properties.$Property
+        }
+        if ($null -eq $this.GameCode) {
+            $this.GameCode = [GameCode]::new()
+        }
+        if ($null -eq $this.LibultraVersion) {
+            $this.LibultraVersion = [LibultraVersion]::new()
+        }
     }
 
     [string]ToString() {
@@ -202,9 +223,9 @@ class RomHeader {
             $WasClosed = $true
             $Stream = [System.IO.File]::OpenRead($Stream.Name)
         }
-        $buffer = [byte[]]::new(0x3F)
+        $buffer = [byte[]]::new(0x40)
         [void]$Stream.Seek(0, 0)
-        [void]$Stream.Read($buffer, 0, 0x3F)
+        [void]$Stream.Read($buffer, 0, 0x40)
 
         $Disc = [RomHeader]$buffer
         $Disc.FileStream = $Stream
