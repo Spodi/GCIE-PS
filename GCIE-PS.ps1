@@ -169,6 +169,14 @@ process {
         $list = $Disc.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
         Write-Host '--------------------' -ForegroundColor Cyan
 
+        # A .tgc that could not be read stays a plain file (see FSEntry::Read). Tell the user why,
+        # otherwise its contents (e.g. the ROMs) are simply missing without any hint.
+        foreach ($entry in $list) {
+            if ($entry.LoadError) {
+                Write-Warning "Could not read `"$($entry.FullName)`" as TGC, it is treated as a normal file: $($entry.LoadError)"
+            }
+        }
+
         # Updates the list of compatible hashes in the background while the files are extracted.
         # A new runspace starts in the working directory of the process, not in the current PowerShell location, so only absolute paths are used there.
         if (!$ListFiles -and (Test-Path -LiteralPath $HashScript -PathType Leaf)) {
