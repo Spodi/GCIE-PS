@@ -414,7 +414,6 @@ class FSEntry {
     hidden [string] $ImagePath # full path of the image this entry belongs to
     [FSEntryType] $Type
     [uint32] $Index
-    [FSEntry] $ParentFile  
     [string] $RelativePath
     [string] $Path
     [uint32] $NameOffsetIntoStringTable
@@ -426,6 +425,23 @@ class FSEntry {
 
     [string]ToString() {
         return $this.FullName
+    }
+
+    # The TGC this entry is in ($null for entries of a disc or of a standalone TGC).
+    # Stored outside of the object on purpose: as a property it would be a circular reference (the TGC contains this entry
+    # in its Entries), and ConvertTo-Json or Export-Clixml would write the whole TGC again for every entry.
+    # Even hidden properties are serialized, methods are not. The table holds its keys weakly, so entries can still be freed.
+    hidden static [System.Runtime.CompilerServices.ConditionalWeakTable[object, object]] $ParentFiles = [System.Runtime.CompilerServices.ConditionalWeakTable[object, object]]::new()
+
+    [FSEntry]GetParentFile() {
+        $ParentFile = $null
+        if ([FSEntry]::ParentFiles.TryGetValue($this, [ref]$ParentFile)) { return $ParentFile }
+        return $null
+    }
+
+    hidden [void]SetParentFile([FSEntry]$ParentFile) {
+        [void][FSEntry]::ParentFiles.Remove($this)
+        if ($null -ne $ParentFile) { [FSEntry]::ParentFiles.Add($this, $ParentFile) }
     }
 
     # Returns the entries and, recursively, the entries of every TGC among them (used by Disc and TGC).
@@ -522,7 +538,7 @@ class FSEntry {
                     $Entry.TGCOffsetShift = $TGCOffsetShift
                 }
                 $Entry.Index = $i
-                $Entry.ParentFile = $ParentFile
+                $Entry.SetParentFile($ParentFile)
                 $Entry.ImagePath = $image
                 $Entry
             }
@@ -586,7 +602,9 @@ Update-TypeData -TypeName 'FSEntry' -MemberName 'NameOffsetIntoStringTable' -Mem
     $this.RawData.NameOffsetIntoStringTable = [GCBitConverter]::WriteUInt24BigEndian($value)
 } -Force
 Update-TypeData -TypeName 'FSEntry' -MemberName 'Path' -MemberType ScriptProperty -Value {
-    return $this.ParentFile.FullName + $this.RelativePath
+    $ParentFile = $this.GetParentFile()
+    if ($ParentFile) { return $ParentFile.FullName + $this.RelativePath }
+    return $this.RelativePath
 } -Force
 Update-TypeData -TypeName 'FSEntry' -DefaultDisplayPropertySet Type, FileOffset, Size, Path, Name -Force
 
@@ -791,10 +809,12 @@ class TGC : FileEntry {
         $this.Header = [TGCHeader]::Read($Stream, $FSEntry.FileOffset)
         # Copy exactly the stored fields (everything else, like Size or FileOffset, is derived from RawData).
         # Not using Get-Member here: what it reports for properties overridden by Update-TypeData is not obvious.
-        foreach ($Name in 'ImagePath', 'Index', 'ParentFile', 'RelativePath', 'Name', 'ParentDirIndex', 'RawData', 'TGCOffsetShift', 'LoadError') {
+        foreach ($Name in 'ImagePath', 'Index', 'RelativePath', 'Name', 'ParentDirIndex', 'RawData', 'TGCOffsetShift', 'LoadError') {
             $this.$Name = $FSEntry.$Name
         }
-        $this.Entries = [FSEntry]::Read($Stream, $this.Header, $FSEntry)
+        $this.SetParentFile($FSEntry.GetParentFile())
+        # $this, not $FSEntry: the entries of this TGC belong to this object, not to the FileEntry it was created from.
+        $this.Entries = [FSEntry]::Read($Stream, $this.Header, $this)
     }
 
     [FSEntry[]]GetAllEntries() {

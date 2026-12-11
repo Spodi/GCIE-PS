@@ -79,8 +79,9 @@ begin {
             $leaf = [System.IO.Path]::ChangeExtension($leaf, '.z64')
         }
         $dir = $Entry.RelativePath.Trim('/')
-        if ($Entry.ParentFile) {
-            $tgcDir = Get-OutputRelativePath $Entry.ParentFile
+        $ParentFile = $Entry.GetParentFile()
+        if ($ParentFile) {
+            $tgcDir = Get-OutputRelativePath $ParentFile
             $dir = if ($dir) { $tgcDir + '/' + $dir } else { $tgcDir }
         }
         if ($dir) { return $dir + '/' + $leaf }
