@@ -168,12 +168,9 @@ Begin {
         $prevProg = $ProgressPreference
         $ProgressPreference = 'SilentlyContinue'
 
+        # The only API request: the tag of the latest release
         try {
             $latestTag = (Invoke-GitHubRestRequest -Uri ('https://api.github.com/repos/' + $owner + '/' + $repo + '/releases/latest') -ErrorAction Stop).tag_name
-            $request = Invoke-GitHubRestRequest -Uri ('https://api.github.com/repos/' + $owner + '/' + $repo + '/tags') -ErrorAction Stop
-            $CommitSha = ($request | Where-Object name -EQ $latestTag).commit.sha
-            try { $content = ((Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/' + $CommitSha + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
-            catch { }
         }
         catch {
             Write-Error $_
@@ -181,18 +178,16 @@ Begin {
             return
         }
 
+        # raw.githubusercontent.com accepts tag names directly, so the commit of the tag doesn't have to be looked up.
+        # "refs/tags/" makes sure the tag is used, even if a branch has the same name.
+        try { $content = ((Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/refs/tags/' + $latestTag + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
+        catch { }
+
         if (!$content) {
             Write-Warning 'Could not find compatible hashes for latest release. Falling back to latest default branch.'
-            try {
-                $defaultBranch = (Invoke-GitHubRestRequest -Uri ('https://api.github.com/repos/' + $owner + '/' + $repo) -ErrorAction Stop).default_branch
-                try { $content = ((Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/' + $defaultBranch + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $defaultBranch -PassThru } } }        
-                catch { }
-            }
-            catch {
-                Write-Error $_
-                $ProgressPreference = $prevProg
-                return
-            }
+            # "HEAD" stands for the default branch of the repository, so its name doesn't have to be requested from the API.
+            try { $content = ((Invoke-WebRequest -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/HEAD' + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' 'default branch' -PassThru } } }
+            catch { }
         }
         $ProgressPreference = $prevProg
         return $content
