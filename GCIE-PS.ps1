@@ -154,7 +154,14 @@ process {
             $Stream = [System.IO.File]::Open($fileIn, 'Open', 'Read', 'Read')
             # The automatic mode (no -Extract/-ListFiles) always needs the .tgc contents, the ROMs are inside of them.
             $readTGC = [bool]($TGCAsFolder -or !($Extract -or $ListFiles))
-            $Disc = [GC.Disc]::new($Stream, $readTGC)
+            # The format is detected by the content, the file extension doesn't matter.
+            $format = [GC.ImageFile]::GetFormat($Stream)
+            switch ($format) {
+                'GCM' { $Image = [GC.Disc]::new($Stream, $readTGC) }
+                'TGC' { $Image = [GC.TGC]::new($Stream, $readTGC) }
+                'Unknown' { throw 'This is neither a GameCube disc image (iso / gcm) nor a TGC file.' }
+                default { throw "$format images are not supported. Please convert the image to ISO with Dolphin first." }
+            }
         }
         catch {
             Write-Error "Error while reading GC Rom file: $(Get-InnerMessage $_)"
@@ -165,11 +172,13 @@ process {
         ([PSCustomObject]@{
             Name      = $fileInfo.Name
             Path      = $fileInfo.Directory
-            GC_Header = $Disc.ToString()
+            Format    = $format
+            # A TGC has no disc header (no game ID or game name)
+            GC_Header = if ($Image -is [GC.Disc]) { $Image.ToString() } else { '-' }
             #SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash
         } | Format-List | Out-String).Trim() | Out-Host
 
-        $list = $Disc.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
+        $list = $Image.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
         Write-Host '--------------------' -ForegroundColor Cyan
 
         # A .tgc that could not be read stays a plain file (see FSEntry::Read). Tell the user why,
