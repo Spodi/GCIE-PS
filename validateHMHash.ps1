@@ -226,9 +226,10 @@ Process {
         if (!$File) {
             return
         }
-        if (Test-Path $File -PathType Leaf) {
+        # -LiteralPath: names like "Zelda [!].z64" would otherwise be read as wildcards and silently skipped.
+        # FullName: the same absolute path that is used for reading the header below.
+        if (Test-Path -LiteralPath $File.FullName -PathType Leaf) {
             $header = $null
-            $File = [System.IO.FileInfo] $File
             if ($File.Extension -EQ '.z64') {     
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
@@ -236,7 +237,7 @@ Process {
                     Write-Verbose $_
                 }
             }
-            $FileHash = Get-FileHash $File -Algorithm SHA1
+            $FileHash = Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1
             $Compat = $HMhashes | Where-Object sha1 -EQ $FileHash.Hash
             $HM_Game = $null    # reset for every file, otherwise a file without a match shows the game of the previous file
             if ($compat) {

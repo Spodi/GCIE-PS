@@ -271,7 +271,7 @@ process {
                     ([PSCustomObject]@{
                         Name       = $File.Name
                         Path       = $File.Directory
-                        SHA1       = (Get-FileHash $File -Algorithm SHA1).Hash
+                        SHA1       = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1).Hash
                         N64_Header = $header
                         HM_Game    = $null
                         HM_Type    = $null
