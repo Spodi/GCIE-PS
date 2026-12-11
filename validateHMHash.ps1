@@ -218,6 +218,7 @@ Begin {
     }
 
     $HMhashes = (Get-HMHashes).Hashes
+    $erroroccured = $false
 
 }
 
@@ -234,6 +235,7 @@ Process {
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
                     Write-Error 'Error while reading N64 Rom file.'
+                    $erroroccured = $true
                     Write-Verbose $_
                 }
             }
@@ -251,6 +253,10 @@ Process {
                     HM_Game    = $HM_Game
                     HM_Type    = $Compat.name
                 })
+        }
+        else {
+            Write-Error "File `"$File`" not found!"
+            $erroroccured = $true
         }
     }
 }
