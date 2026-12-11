@@ -204,6 +204,12 @@ Begin {
         }
         if (!$Hashes) {
             Write-Warning 'Could not update compatible sha1 hashes from GitHub!'
+            # Fall back to the cached list. Outdated hashes are better than none at all.
+            # lastUpdate stays old, so the next run tries to update again.
+            if ($Data.Hashes) {
+                Write-Warning 'Using the hashes from the last successful update.'
+                return $Data
+            }
         }
         else {
 
