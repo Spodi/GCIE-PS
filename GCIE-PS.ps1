@@ -2,7 +2,7 @@
 .DESCRIPTION
 Extracts or lists files from an uncompressed GameCube image (uncompressed gcm/iso). As this was originally written for "Harbor Masters 64" ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the gcm/iso by name or just list its file system.
 
-Extracted files and file lists are written to the current folder. Existing files are never overwritten (a warning is shown and the file is skipped).
+Extracted files and file lists are written to the current folder. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
 
 Requires you to install .NET and Powershell on MacOS and Linux (untested, but should work).
 
@@ -54,7 +54,9 @@ param (
     # Does not pause to keep the console open after extraction (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
     # Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
-    [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder
+    [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder,
+    # Overwrites existing files instead of skipping them.
+    [switch] $Force
 )
 
 begin {
@@ -96,7 +98,7 @@ begin {
             if (!$target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "The path `"$RelativePath`" points outside of the output folder."
             }
-            return $Entry.WriteFile($Stream, $target, $false)
+            return $Entry.WriteFile($Stream, $target, [bool]$Force)
         }
         catch {
             $e = $_.Exception
@@ -106,7 +108,7 @@ begin {
                 $e = $e.InnerException
             }
             if ($exists) {
-                Write-Warning "Skipped `"$RelativePath`": the file already exists."
+                Write-Warning "Skipped `"$RelativePath`": the file already exists. Use -Force to overwrite it."
             }
             else {
                 Write-Error "Could not extract `"$($Entry.FullName)`": $(Get-InnerMessage $_)" -ErrorAction 'Continue'
@@ -194,10 +196,22 @@ process {
             else {
                 $table = $sorted | Select-Object FileOffset, Size, Path, Name
                 if ($ListFiles -eq 'Json') {
-                    $table | ConvertTo-Json | Out-File -LiteralPath (Join-Path $OutDir 'FileList.json')
+                    $fileName = 'FileList.json'
+                    $content = $table | ConvertTo-Json
                 }
                 else {
-                    ($table | Format-Table | Out-String).Trim() | Out-File -LiteralPath (Join-Path $OutDir 'FileList.txt')
+                    $fileName = 'FileList.txt'
+                    # Fixed width instead of the console width: otherwise long paths are cut off (or the table is empty without a console).
+                    $content = ($table | Format-Table -AutoSize | Out-String -Width 4096).Trim()
+                }
+                $listPath = Join-Path $OutDir $fileName
+                if (!$Force -and (Test-Path -LiteralPath $listPath)) {
+                    Write-Warning "Skipped `"$fileName`": the file already exists. Use -Force to overwrite it."
+                }
+                else {
+                    # UTF-8 without BOM in PowerShell 5.1 and 7 (Out-File in 5.1 can only write UTF-8 with BOM).
+                    [System.IO.File]::WriteAllText($listPath, $content + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+                    Write-Host "File list written to `"$listPath`"."
                 }
             }
         }
