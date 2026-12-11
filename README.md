@@ -1,29 +1,43 @@
 # GameCube Image Extractor Script for PowerShell
 ## DESCRIPTION
-Extracts or lists files from an uncompressed GameCube image (uncompressed gcm/iso). As this was originally written for "Harbor Masters 64" ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the gcm/iso by name or just list its file system.
+Extracts or lists files from an uncompressed GameCube image (gcm/iso) or a standalone .tgc file. As this was originally written for Harbour Masters ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the image by name or just list its file system.
 
-Requires you to install .NET and Powershell on MacOS and Linux (untested, but should work).
+The format is detected by the content of the file, the file extension doesn't matter. Compressed images (GCZ, CISO, WIA, RVZ) are not supported, convert them to ISO with Dolphin first.
+
+Extracted files and file lists are written to the current folder. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
+
+The automatic extraction also checks the extracted ROMs against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian). The lists are downloaded from GitHub and kept for an hour. If GitHub can't be reached, the last downloaded lists are used.
+
+Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install PowerShell 7, it already includes .NET.
 
 > [!TIP]
-> Instead of starting the script the usual way, you can also Drag & Drop your rom on the included batch file to kickstart the automatic extraction.
+> On Windows you can also Drag & Drop your image on the included batch file instead of starting the script the usual way. This starts the automatic extraction.
 
-There is also a C# port of this ported by xoascf (aka Amaro): https://github.com/xoascf/GCIE
+There is also a C# port of an older version of this script by xoascf (aka Amaro). It is outdated and doesn't include the newer features and fixes: https://github.com/xoascf/GCIE
 
 ## PARAMETER
 ### -fileIn <String\>
 **[MANDATORY]**\
-GameCube image file to extract or list files from (uncompressed gcm/iso).
+GameCube image (uncompressed gcm/iso) or standalone .tgc file to extract or list files from.
 
 ### -Extract <String\>
-Extracts all files where their full name (path + name) matches this Regular Expression.
+Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the current folder.
 
 ### -ListFiles <"Object", "Text", "Json"\>
-Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json".
+Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the current folder.
 
+### -TGCAsFolder
+Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
+
+### -Force
+Overwrites existing files instead of skipping them.
+
+### -nopause
+Does not pause at the end to keep the console open (useful for automation).
 
 ## SYNTAX
 ```
-C:\Users\Spodi\Documents\GitHub\GCIE-PS\GCIE-PS.ps1 [-fileIn] <String>
-C:\Users\Spodi\Documents\GitHub\GCIE-PS\GCIE-PS.ps1 [-fileIn] <String> [-ListFiles] <String>
-C:\Users\Spodi\Documents\GitHub\GCIE-PS\GCIE-PS.ps1 [-fileIn] <String> [-Extract] <String>
+.\GCIE-PS.ps1 [-fileIn] <String> [-nopause] [-Force]
+.\GCIE-PS.ps1 [-fileIn] <String> [-ListFiles] <String> [-TGCAsFolder] [-Force]
+.\GCIE-PS.ps1 [-fileIn] <String> [-Extract] <String> [-nopause] [-TGCAsFolder] [-Force]
 ```
