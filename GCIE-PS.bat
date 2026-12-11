@@ -6,8 +6,8 @@
 title %~n0
 :: color 17
 if exist "%systemroot%\SysNative\WindowsPowerShell\v1.0\powershell.exe" (
-	call %systemroot%\SysNative\WindowsPowerShell\v1.0\powershell.exe -NoLogo -ExecutionPolicy Bypass -File "%~dpn0.ps1" %*
+	call %systemroot%\SysNative\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dpn0.ps1" %*
 ) else (
-	call %systemroot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -ExecutionPolicy Bypass -File "%~dnp0.ps1" %*
+	call %systemroot%\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dpn0.ps1" %*
 )
 EXIT /b %errorlevel%
