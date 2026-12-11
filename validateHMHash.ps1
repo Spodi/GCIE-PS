@@ -30,6 +30,8 @@ Using Module '.\N64.psm1'
 param (
     [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, Position = 0, ValueFromRemainingArguments)] [System.IO.FileInfo[]] $fileIn,
     [Parameter(ParameterSetName = 'Default')] [switch] $nopause,
+    # Only uses the cached hash list (HMHashes.json), no matter how old it is. GCIE-PS.ps1 uses this after it updated the list in the background.
+    [Parameter(ParameterSetName = 'Default')] [switch] $NoUpdate,
     # Only refreshes the cached hash list (HMHashes.json) and does nothing else. GCIE-PS.ps1 uses this to do it in the background.
     [Parameter(ParameterSetName = 'Update', Mandatory)] [switch] $UpdateHashes
 )
@@ -38,6 +40,15 @@ Begin {
     # The cache files always live next to this script, no matter what the current folder is.
     $RateLimitFile = Join-Path $PSScriptRoot 'GitHub_RateLimits.json'
     $HashFile = Join-Path $PSScriptRoot 'HMHashes.json'
+
+    # Writes UTF-8 without BOM in PowerShell 5.1 and 7. The text goes to a temp file first and is then moved over the
+    # target, so an interrupted write (e.g. a stopped background update) never leaves a half-written file behind.
+    function Write-TextFile {
+        param([string]$Path, [string]$Text)
+        $tmpPath = $Path + '.tmp'
+        [System.IO.File]::WriteAllText($tmpPath, $Text + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -LiteralPath $tmpPath -Destination $Path -Force
+    }
 
     function Invoke-GitHubRestRequest {
         [CmdletBinding()]
@@ -65,10 +76,10 @@ Begin {
         $rates = [GitHub_RateLimits]::new()
     
         if (Test-Path -LiteralPath $RateLimitFile -PathType Leaf) {
-            [GitHub_RateLimits]$rates = Get-Content -LiteralPath $RateLimitFile | ConvertFrom-Json
+            [GitHub_RateLimits]$rates = Get-Content -LiteralPath $RateLimitFile -Encoding UTF8 | ConvertFrom-Json
         }
         else {
-            $rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json | Out-File -LiteralPath $RateLimitFile
+            Write-TextFile $RateLimitFile ($rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json)
         }
         $now = [DateTimeOffset]::('now')
         if ($rates.remaining -le 0 -and $rates.next -gt $now) {
@@ -124,7 +135,7 @@ Begin {
             else { $RequestError = $_ }
         }
     
-        $rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json | Out-File -LiteralPath $RateLimitFile
+        Write-TextFile $RateLimitFile ($rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json)
     
         if ($RequestError) {
             if ($rates.remaining -lt 0) {
@@ -186,12 +197,13 @@ Begin {
 
     function Get-HMHashes {
         if (Test-Path -LiteralPath $HashFile) {
-            $Data = Get-Content -LiteralPath $HashFile | ConvertFrom-Json
+            $Data = Get-Content -LiteralPath $HashFile -Encoding UTF8 | ConvertFrom-Json
         }
         $now = [DateTimeOffset]::('now')
-        if ($Data.Hashes -and ([DateTimeOffset]$Data.lastUpdate.AddHours(1) -gt $now)) {
+        if ($Data.Hashes -and ($NoUpdate -or ([DateTimeOffset]$Data.lastUpdate.AddHours(1) -gt $now))) {
             return $Data
         }
+        if ($NoUpdate) { return }
         Write-Host 'Updating hashes from GitHub.'
         $params = @{
             owner   = 'HarbourMasters'
@@ -217,7 +229,7 @@ Begin {
                 Hashes = $Hashes
                 lastUpdate = $now
             } 
-            $Data | ConvertTo-Json | Out-File -LiteralPath $HashFile
+            Write-TextFile $HashFile ($Data | ConvertTo-Json)
             return $Data
             
         }

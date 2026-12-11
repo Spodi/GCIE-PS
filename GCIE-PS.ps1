@@ -265,6 +265,9 @@ process {
                 # Wait for the hash update, the validation below needs the updated list.
                 try { [void]$RSHashes.EndInvoke($RSHashesHandle) }
                 catch { Write-Warning "Could not update the list of compatible hashes: $(Get-InnerMessage $_)" }
+                # Warnings and non-terminating errors of the runspace don't show up on their own, they stay in its streams.
+                foreach ($record in $RSHashes.Streams.Warning) { Write-Warning $record.Message }
+                foreach ($record in $RSHashes.Streams.Error) { Write-Warning "Hash update: $($record.Exception.Message)" }
             }
             else {
                 # Something went wrong above: no validation follows, so don't wait for the update.
@@ -276,7 +279,7 @@ process {
 
     if ($extractedFiles.Count) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
-            $extractedFiles | & $HashScript -nopause | Write-Output
+            $extractedFiles | & $HashScript -nopause -NoUpdate | Write-Output
         }
         else {
             $extractedFiles | ForEach-Object {
