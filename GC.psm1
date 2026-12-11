@@ -67,6 +67,19 @@ enum FSEntryType {
     Directory = 1
 }
 
+# File formats that GetFormat() can tell apart. Only GCM and TGC can be read by this module.
+# The compressed formats are recognized to be able to give a helpful error message, as they can contain GameCube discs.
+# Wii-only formats (plain Wii discs, WBFS) are not recognized on purpose and return Unknown.
+enum ImageFormat {
+    Unknown         # none of the formats below (or the file is too short)
+    GCM             # uncompressed GameCube disc image (iso / gcm)
+    TGC             # standalone TGC file
+    GCZ             # Dolphin's compressed format
+    CISO            # compact ISO
+    WIA             # Wii ISO Archive (despite its name it can contain GameCube discs, too)
+    RVZ             # Dolphin's variant of WIA
+}
+
 class FileAlreadyExistsException :  System.IO.IOException {
     [string]$File
     FileAlreadyExistsException() : base('File already exists.') { }
@@ -144,6 +157,47 @@ class ImageFile {
         if ([string]::IsNullOrEmpty($Name)) { return $false }
         try { return [System.IO.Path]::IsPathRooted($Name) }
         catch { return $false }    # Windows PowerShell / .NET Framework throw on invalid path characters
+    }
+
+    # Detects the format of a file by the magic numbers at its start. The file extension is not used.
+    # Magic numbers as in Dolphin (Source/Core/DiscIO).
+    static [ImageFormat]GetFormat([string]$Path) {
+        $Stream = [ImageFile]::Open($Path)
+        try { return [ImageFile]::GetFormat($Stream) }
+        finally { $Stream.Dispose() }
+    }
+    static [ImageFormat]GetFormat([System.IO.FileInfo]$File) {
+        return [ImageFile]::GetFormat($File.FullName)
+    }
+    # Borrows the stream: reads from the start and restores the position afterwards.
+    static [ImageFormat]GetFormat([System.IO.FileStream]$Stream) {
+        [ImageFile]::AssertReadable($Stream)
+        $buffer = [byte[]]::new(0x20)
+        $position = $Stream.Position
+        $read = 0
+        try {
+            [void]$Stream.Seek(0, 'Begin')
+            $read = [ImageFile]::ReadBlock($Stream, $buffer, $buffer.Length)
+        }
+        finally {
+            [void]$Stream.Seek($position, 'Begin')
+        }
+        if ($read -lt 4) { return [ImageFormat]::Unknown }
+
+        # Container formats: magic number at offset 0
+        $start = $buffer[0..3] -join ','
+        switch ($start) {
+            '174,15,56,162' { return [ImageFormat]::TGC }     # AE 0F 38 A2
+            '1,192,11,177' { return [ImageFormat]::GCZ }      # 01 C0 0B B1
+            '67,73,83,79' { return [ImageFormat]::CISO }      # "CISO"
+            '87,73,65,1' { return [ImageFormat]::WIA }        # "WIA" 01
+            '82,86,90,1' { return [ImageFormat]::RVZ }        # "RVZ" 01
+        }
+        if ($read -lt 0x20) { return [ImageFormat]::Unknown }
+
+        # Plain GameCube disc image: magic number in the disc header
+        if (($buffer[0x1c..0x1f] -join ',') -eq '194,51,159,61') { return [ImageFormat]::GCM }  # C2 33 9F 3D
+        return [ImageFormat]::Unknown
     }
 
     # Reads until $Count bytes are in the buffer or the end of the stream is reached.
