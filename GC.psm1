@@ -546,6 +546,9 @@ class FSEntry {
     static [FSEntry[]]Read([System.IO.FileStream]$Stream, [DiscHeader]$Header, [bool]$ReadTGC) {
         return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, 0, $null, $ReadTGC)
     }
+    static [FSEntry[]]Read([System.IO.FileStream]$Stream, [TGCHeader]$Header, [bool]$ReadTGC) {
+        return [FSEntry]::Read($Stream, $Header.FSTOffset, $Header.FSTSize, $Header.TGCOffsetShift, $null, $ReadTGC)
+    }
 
     static [FSEntry[]]Read([System.IO.FileStream]$Stream, [uint32]$FSTOffset, [uint32]$FSTSize, [int32]$TGCOffsetShift, [FSEntry]$ParentFile, [bool]$ReadTGC) {
         [ImageFile]::AssertReadable($Stream)
@@ -821,12 +824,26 @@ class TGC : FileEntry {
     [FSEntry[]] $Entries
 
     # --- A standalone .tgc file: opens it once ---
+    # $ReadTGC: like for Disc, whether .tgc files inside of it are read, too. The constructors without it read them ($true).
     TGC([string]$File) {
-        $this.InitStandalone($File)
+        $this.InitStandalone($File, $true)
+    }
+    TGC([System.IO.FileInfo]$File) {
+        $this.InitStandalone($File.FullName, $true)
+    }
+    TGC([string]$File, [bool]$ReadTGC) {
+        $this.InitStandalone($File, $ReadTGC)
+    }
+    TGC([System.IO.FileInfo]$File, [bool]$ReadTGC) {
+        $this.InitStandalone($File.FullName, $ReadTGC)
     }
 
-    TGC([System.IO.FileInfo]$File) {
-        $this.InitStandalone($File.FullName)
+    # --- A standalone .tgc file that is already open: the stream is borrowed, the caller closes it ---
+    TGC([System.IO.FileStream]$Stream) {
+        $this.InitStandalone($Stream, $true)
+    }
+    TGC([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
+        $this.InitStandalone($Stream, $ReadTGC)
     }
 
     # --- A .tgc entry of an image that is already open: the stream is borrowed (used while reading the FST) ---
@@ -842,20 +859,20 @@ class TGC : FileEntry {
     }
 
     # PowerShell constructors can't call each other, so the opening and closing lives here instead.
-    hidden [void]InitStandalone([string]$File) {
+    hidden [void]InitStandalone([string]$File, [bool]$ReadTGC) {
         $Stream = [ImageFile]::Open($File)
-        try { $this.InitStandalone($Stream) }
+        try { $this.InitStandalone($Stream, $ReadTGC) }
         finally { $Stream.Dispose() }
     }
 
-    hidden [void]InitStandalone([System.IO.FileStream]$Stream) {
+    hidden [void]InitStandalone([System.IO.FileStream]$Stream, [bool]$ReadTGC) {
         [ImageFile]::AssertReadable($Stream)
         $this.ImagePath = $Stream.Name
         # A standalone .tgc is its own "image": the file starts at offset 0 and is as big as the file
         $this.Name = [System.IO.Path]::GetFileName($Stream.Name)
         $this.Size = [uint32][Math]::Min($Stream.Length, [uint32]::MaxValue)
         $this.Header = [TGCHeader]::Read($Stream, [uint32]0)
-        $this.Entries = [FSEntry]::Read($Stream, $this.Header)
+        $this.Entries = [FSEntry]::Read($Stream, $this.Header, $ReadTGC)
     }
 
     hidden [void]InitFromEntry([System.IO.FileStream]$Stream, [FileEntry]$FSEntry) {
