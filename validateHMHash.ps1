@@ -246,7 +246,7 @@ Begin {
 Process {
     foreach ($File in $fileIn) {
         if (!$File) {
-            return
+            continue
         }
         # -LiteralPath: names like "Zelda [!].z64" would otherwise be read as wildcards and silently skipped.
         # FullName: the same absolute path that is used for reading the header below.
@@ -263,8 +263,11 @@ Process {
             $FileHash = Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1
             $Compat = $HMhashes | Where-Object sha1 -EQ $FileHash.Hash
             $HM_Game = $null    # reset for every file, otherwise a file without a match shows the game of the previous file
-            if ($compat) {
-                $HM_Game = $compat.Game + ' (' + $compat.version + ')'
+            $HM_Type = $null
+            if ($Compat) {
+                # A hash can be listed more than once (e.g. in two repos): show every match, but each one only once.
+                $HM_Game = (@($Compat) | ForEach-Object { $_.Game + ' (' + $_.Version + ')' } | Select-Object -Unique) -join ', '
+                $HM_Type = (@($Compat).name | Select-Object -Unique) -join ', '
             }
             Write-Output ([PSCustomObject]@{
                     Name       = $File.Name
@@ -272,7 +275,7 @@ Process {
                     SHA1       = $FileHash.Hash
                     N64_Header = $header
                     HM_Game    = $HM_Game
-                    HM_Type    = $Compat.name
+                    HM_Type    = $HM_Type
                 })
         }
         else {
