@@ -279,12 +279,12 @@ process {
                 }
             }
         }
-        if (!$nopause) {
-            Pause
-        }
     }
 }
 end {
+    # Always pause (also after errors or if nothing was extracted), otherwise the console window that was opened
+    # by drag & drop on the .bat closes before the messages can be read. Never in list mode: its output may be piped.
+    if (!$nopause -and !$ListFiles) { Pause }
     if ($erroroccured) { exit 1 }
     exit
 }
