@@ -50,6 +50,22 @@ Begin {
         Move-Item -LiteralPath $tmpPath -Destination $Path -Force
     }
 
+    # Returns the first value of a response header or $null. The headers have a different type depending on the
+    # PowerShell version and on success/error: PS 5.1 string dictionary / WebHeaderCollection,
+    # PS 7 dictionary of string arrays / HttpResponseHeaders (which has no indexer, only TryGetValues).
+    function Get-HeaderValue {
+        param($Headers, [string]$Name)
+        if ($null -eq $Headers) { return $null }
+        if ($Headers.PSObject.Methods['TryGetValues']) {
+            $values = $null
+            if ($Headers.TryGetValues($Name, [ref]$values)) { return @($values)[0] }
+            return $null
+        }
+        $value = $Headers[$Name]
+        if ($null -ne $value) { return @($value)[0] }
+        return $null
+    }
+
     function Invoke-GitHubRestRequest {
         [CmdletBinding()]
         param(
@@ -99,42 +115,29 @@ Begin {
     
         try {
             $request = Invoke-WebRequest -Uri $Uri
-            if ($request.Headers.ContainsKey('x-ratelimit-remaining')) {
-                $rates.remaining = $request.Headers['x-ratelimit-remaining']
-            }
-            if ($request.Headers.ContainsKey('x-ratelimit-reset')) {
-                $rates.reset = ([datetimeoffset] '1970-01-01Z').AddSeconds($request.Headers['x-ratelimit-reset'])
-            }
-            if ($request.Headers.ContainsKey('retry-after')) {
-                $rates.retry = $now.AddSeconds($request.Headers['retry-after'])
-            }
-            else {
-                $rates.retry = ($now)
-            }
+            $response = $request
             $RequestError = 0
         }
-        catch [System.Net.WebException] {
-            if ($_.Exception.Response.Headers['x-ratelimit-remaining']) {
-                $rates.remaining = $_.Exception.Response.Headers['x-ratelimit-remaining']
-            }
-            if ($_.Exception.Response.Headers['x-ratelimit-reset']) {
-                $rates.reset = ([datetimeoffset] '1970-01-01Z').AddSeconds($_.Exception.Response.Headers['x-ratelimit-reset'])
-            }
-            if ($_.Exception.Response.Headers['retry-after']) {
-                $rates.retry = $now.AddSeconds($_.Exception.Response.Headers['retry-after'])
-            }
-            else {
-                $rates.retry = $now.AddSeconds(60)
-            }
-            if ($_.Exception.Response.StatusCode.value__) {
-                $RequestError = $_.Exception.Response.StatusCode.value__
-                if (($RequestError -eq 403 -or $RequestError -eq 429) -and $rates.remaining -le 0) {
-                    $rates.remaining--
-                }
-            }
+        catch {
+            # PS 5.1 throws a WebException, PS 7 an HttpResponseException (server answered with an error)
+            # or an HttpRequestException (no connection). If the server answered, its answer is in .Exception.Response.
+            $response = $_.Exception.Response
+            if ($response) { $RequestError = [int]$response.StatusCode }
             else { $RequestError = $_ }
         }
-    
+
+        $remaining = Get-HeaderValue $response.Headers 'x-ratelimit-remaining'
+        if ($null -ne $remaining) { $rates.remaining = $remaining }
+        $reset = Get-HeaderValue $response.Headers 'x-ratelimit-reset'
+        if ($null -ne $reset) { $rates.reset = ([datetimeoffset] '1970-01-01Z').AddSeconds($reset) }
+        $retryAfter = Get-HeaderValue $response.Headers 'retry-after'
+        if ($null -ne $retryAfter) { $rates.retry = $now.AddSeconds($retryAfter) }
+        elseif ($RequestError) { $rates.retry = $now.AddSeconds(60) }
+        else { $rates.retry = $now }
+        if (($RequestError -eq 403 -or $RequestError -eq 429) -and $rates.remaining -le 0) {
+            $rates.remaining--
+        }
+
         Write-TextFile $RateLimitFile ($rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json)
     
         if ($RequestError) {
