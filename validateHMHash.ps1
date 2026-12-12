@@ -250,9 +250,13 @@ Process {
             if ($File.Extension -EQ '.z64') {
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
-                    Write-Error 'Error while reading N64 Rom file.'
+                    # Errors from class methods come wrapped in other exceptions: show the message of the innermost one.
+                    $e = $_.Exception
+                    while ($e.InnerException) { $e = $e.InnerException }
+                    Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $($e.Message)"
                     $erroroccured = $true
-                    Write-Verbose $_
+                    # Where it happened, for bug reports
+                    Write-Verbose $_.ScriptStackTrace
                 }
             }
             $FileHash = Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1
