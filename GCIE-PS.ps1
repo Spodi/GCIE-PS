@@ -387,7 +387,7 @@ process {
     $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
     if ($extractedRoms.Count) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
-            $RSValidate = New-HashScriptRunspace @{ fileIn = [System.IO.FileInfo[]]$extractedRoms; nopause = $true; NoUpdate = $true }
+            $RSValidate = New-HashScriptRunspace @{ fileIn = [string[]]$extractedRoms.FullName; nopause = $true; NoUpdate = $true }
             try { $RSValidate.Invoke() | Write-Output }
             catch {
                 Write-Error "Error while checking the ROMs: $(Get-InnerMessage $_)"

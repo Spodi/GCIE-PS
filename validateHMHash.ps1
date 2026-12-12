@@ -36,7 +36,9 @@ Using Module '.\N64.psm1'
 
 [CmdletBinding(PositionalBinding = $true, DefaultParameterSetName = 'Default')]
 param (
-    [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, Position = 0, ValueFromRemainingArguments)] [System.IO.FileInfo[]] $fileIn,
+    # Paths as text: a [FileInfo] parameter would resolve relative paths against the working directory of the process instead
+    # of the current PowerShell location. Files from Get-ChildItem are bound by their FullName (alias).
+    [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName, Position = 0, ValueFromRemainingArguments)] [Alias('FullName')] [string[]] $fileIn,
     [Parameter(ParameterSetName = 'Default')] [switch] $nopause,
     # Only uses the cached hash list (HMHashes.json), no matter how old it is. GCIE-PS.ps1 uses this after it updated the list in the background.
     [Parameter(ParameterSetName = 'Default')] [switch] $NoUpdate,
@@ -264,10 +266,12 @@ Begin {
 }
 
 Process {
-    foreach ($File in $fileIn) {
-        if (!$File) {
+    foreach ($Path in $fileIn) {
+        if (!$Path) {
             continue
         }
+        # Resolves relative paths against the current PowerShell location. Doesn't expand wildcards and works for files that don't exist.
+        $File = [System.IO.FileInfo]$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
         # -LiteralPath: names like "Zelda [!].z64" would otherwise be read as wildcards and silently skipped.
         # FullName: the same absolute path that is used for reading the header below.
         if (Test-Path -LiteralPath $File.FullName -PathType Leaf) {
@@ -304,7 +308,7 @@ Process {
             $outputCount++
         }
         else {
-            Write-Error "File `"$File`" not found!"
+            Write-Error "File `"$Path`" not found!"
             $fileError = $true
         }
     }
