@@ -65,6 +65,8 @@ param (
 
 begin {
     $erroroccured = $false
+    # Files that are in the way of a folder (see Export-Entry). Each one is only reported once.
+    $blockingFiles = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
     # Errors from class methods come wrapped in other exceptions. This returns the message of the innermost one.
     function Get-InnerMessage {
@@ -92,7 +94,23 @@ begin {
         return $leaf
     }
 
-    # Extracts one file from the (already open) image below $OutDir. Never overwrites: warns and returns nothing instead.
+    # Returns the first part of $Directory below $Root that exists as a file instead of a folder, or $null.
+    # Example: a .tgc was extracted as a file before and is now extracted as a folder (-TGCAsFolder).
+    function Get-BlockingFile {
+        param([string]$Root, [string]$Directory)
+        # Fast path: the folder already exists (true for almost every file after the first one in a folder)
+        if ([System.IO.Directory]::Exists($Directory)) { return $null }
+        $path = $Root
+        foreach ($part in $Directory.Substring($Root.Length).Split([char[]]('\', '/'), [System.StringSplitOptions]::RemoveEmptyEntries)) {
+            $path = [System.IO.Path]::Combine($path, $part)
+            if ([System.IO.File]::Exists($path)) { return $path }
+            # Nothing below a missing folder can exist
+            if (![System.IO.Directory]::Exists($path)) { return $null }
+        }
+        return $null
+    }
+
+    # Extracts one file from the (already open) image below $OutDir. Without -Force it never overwrites: warns and returns nothing instead.
     # Any other error is reported too, but does not stop the script, so the remaining files still get extracted.
     function Export-Entry {
         param($Entry, [string]$RelativePath, [string]$OutDir, [System.IO.FileStream]$Stream)
@@ -103,6 +121,25 @@ begin {
             if (!$target.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "The path `"$RelativePath`" points outside of the output folder."
             }
+
+            # A folder on the way to the target exists as a file: replace it with -Force, otherwise skip
+            $blocking = Get-BlockingFile $root ([System.IO.Path]::GetDirectoryName($target))
+            if ($blocking) {
+                if (!$Force) {
+                    # One warning per blocking file, not one for every file that would be extracted below it
+                    if ($script:blockingFiles.Add($blocking)) {
+                        Write-Warning "Skipped the files in `"$($blocking.Substring($root.Length))`": a file with this name already exists. Use -Force to replace it with a folder."
+                    }
+                    return
+                }
+                [System.IO.File]::Delete($blocking)
+            }
+            # The other way round a folder is never deleted, not even with -Force: it could contain anything.
+            if ([System.IO.Directory]::Exists($target)) {
+                Write-Warning "Skipped `"$RelativePath`": a folder with this name already exists. It is not replaced, not even with -Force."
+                return
+            }
+
             return $Entry.WriteFile($Stream, $target, [bool]$Force)
         }
         catch {
