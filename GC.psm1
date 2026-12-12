@@ -89,7 +89,7 @@ class FileAlreadyExistsException :  System.IO.IOException {
 }
 
 class GCBitConverter {
-    static [uint32]ReadUInt32BigEndian([byte[]]$source) {       
+    static [uint32]ReadUInt32BigEndian([byte[]]$source) {
         if ($source.count -ne 4) {
             throw 'Source Byte Array must contain exact 4 bytes!'
         }
@@ -107,7 +107,7 @@ class GCBitConverter {
         return $value
     }
 
-    static [uint32]ReadUInt24BigEndian([byte[]]$source) {       
+    static [uint32]ReadUInt24BigEndian([byte[]]$source) {
         if ($source.count -ne 3) {
             throw 'Source Byte Array must contain exact 3 bytes!'
         }
@@ -322,7 +322,7 @@ class DiscHeader {
     DiscHeader([hashtable]$Properties) {
         foreach ($Property in $Properties.Keys) {
             $this.$Property = $Properties.$Property
-        } 
+        }
         if ($null -eq $this.GameCode) {
             $this.GameCode = [GameCode]::new()
         }
@@ -451,7 +451,7 @@ class FSEntryRaw {
     FSEntryRaw([hashtable]$Properties) {
         foreach ($Property in $Properties.Keys) {
             $this.$Property = $Properties.$Property
-        } 
+        }
     }
 
     FSEntryRaw([Byte[]]$value) {

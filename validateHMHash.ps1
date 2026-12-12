@@ -1,7 +1,7 @@
 <#
 .NOTES
 HM Hash Validator v25.04.04
-    
+
     MIT License
 
     Copyright (C) 2025 Spodi
@@ -90,7 +90,7 @@ Begin {
         $prevProg = $ProgressPreference
         $ProgressPreference = 'SilentlyContinue'
         $rates = [GitHub_RateLimits]::new()
-    
+
         if (Test-Path -LiteralPath $RateLimitFile -PathType Leaf) {
             [GitHub_RateLimits]$rates = Get-Content -LiteralPath $RateLimitFile -Encoding UTF8 | ConvertFrom-Json
         }
@@ -112,7 +112,7 @@ Begin {
             $ProgressPreference = $prevProg
             return
         }
-    
+
         try {
             $request = Invoke-WebRequest -UseBasicParsing -Uri $Uri
             $response = $request
@@ -139,7 +139,7 @@ Begin {
         }
 
         Write-TextFile $RateLimitFile ($rates | Select-Object * -ExcludeProperty 'next' | ConvertTo-Json)
-    
+
         if ($RequestError) {
             if ($rates.remaining -lt 0) {
                 $nextTimespan = '{0:dd}d:{0:hh}h:{0:mm}m:{0:ss}s' -f ($rates.next - [DateTimeOffset]::('now'))
@@ -226,10 +226,10 @@ Begin {
             $Data = [PSCustomObject]@{
                 Hashes = $Hashes
                 lastUpdate = $now
-            } 
+            }
             Write-TextFile $HashFile ($Data | ConvertTo-Json)
             return $Data
-            
+
         }
     }
 
@@ -247,7 +247,7 @@ Process {
         # FullName: the same absolute path that is used for reading the header below.
         if (Test-Path -LiteralPath $File.FullName -PathType Leaf) {
             $header = $null
-            if ($File.Extension -EQ '.z64') {     
+            if ($File.Extension -EQ '.z64') {
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
                     Write-Error 'Error while reading N64 Rom file.'
