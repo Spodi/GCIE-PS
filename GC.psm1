@@ -762,11 +762,11 @@ class FileEntry : FSEntry {
             $write = $null
 
             if ([System.IO.File]::Exists($fullPath)) {
-                [System.IO.File]::Replace($tmpPath, $fullPath, [NullString]::Value)
+                # Delete and move instead of File.Replace: Replace copies metadata (creation time, permissions, streams, ...)
+                # of the old file to the new one, which can fail. An extracted file should look the same as on the first extraction.
+                [System.IO.File]::Delete($fullPath)
             }
-            else {
-                [System.IO.File]::Move($tmpPath, $fullPath)
-            }
+            [System.IO.File]::Move($tmpPath, $fullPath)
             $success = $true
         }
         finally {
