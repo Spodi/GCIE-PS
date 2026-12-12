@@ -15,6 +15,11 @@ Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install P
 
 There is also a C# port of an older version of this script by xoascf (aka Amaro). It is outdated and doesn't include the newer features and fixes: https://github.com/xoascf/GCIE
 
+Exit codes:
+- 0: no errors. Files that are skipped because they already exist are no error.
+- 1: fatal error, nothing could be written (no file and no file list). This includes "nothing found to extract".
+- 2: an error occurred, but the script went on and wrote at least one file (e.g. one file could not be extracted or a ROM could not be checked).
+
 ## PARAMETER
 ### -fileIn <String\>
 **[MANDATORY]**\

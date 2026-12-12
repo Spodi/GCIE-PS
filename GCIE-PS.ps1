@@ -15,6 +15,11 @@ Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install P
 
 There is also a C# port of an older version of this script by xoascf (aka Amaro). It is outdated and doesn't include the newer features and fixes: https://github.com/xoascf/GCIE
 
+Exit codes:
+- 0: no errors. Files that are skipped because they already exist are no error.
+- 1: fatal error, nothing could be written (no file and no file list). This includes "nothing found to extract".
+- 2: an error occurred, but the script went on and wrote at least one file (e.g. one file could not be extracted or a ROM could not be checked).
+
 .NOTES
 GameCube Image Extractor - PowerShell Script v25.04.04
 
@@ -64,7 +69,9 @@ param (
 )
 
 begin {
-    $erroroccured = $false
+    # Exit code (see the help above): $fatalError gives 1, otherwise $partialError gives 2, otherwise 0.
+    $fatalError = $false
+    $partialError = $false
     # Files that are in the way of a folder (see Export-Entry). Each one is only reported once.
     $blockingFiles = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
 
@@ -100,7 +107,7 @@ begin {
             }
             else {
                 Write-Error -ErrorRecord $record
-                $script:erroroccured = $true
+                $script:partialError = $true
             }
         }
         $Instance.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
@@ -184,7 +191,8 @@ begin {
             }
             else {
                 Write-Error "Could not extract `"$($Entry.FullName)`": $(Get-InnerMessage $_)" -ErrorAction 'Continue'
-                $script:erroroccured = $true
+                # Whether this is fatal is decided after all files were extracted (fatal if none was written)
+                $script:partialError = $true
             }
         }
     }
@@ -204,7 +212,7 @@ begin {
 process {
     if (!(Test-Path -LiteralPath $fileIn -PathType Leaf)) {
         Write-Error "File `"$fileIn`" not found!"
-        $erroroccured = $true
+        $fatalError = $true
         return
     }
     # Relative paths are relative to the PowerShell location. .NET resolves them against the working directory of the process instead, which can differ.
@@ -236,7 +244,7 @@ process {
         }
         catch {
             Write-Error "Error while reading GC Rom file: $(Get-InnerMessage $_)"
-            $erroroccured = $true
+            $fatalError = $true
             return
         }
         Write-Host '------ Input: ------' -ForegroundColor Cyan
@@ -287,9 +295,15 @@ process {
                     Write-Warning "Skipped `"$fileName`": the file already exists. Use -Force to overwrite it."
                 }
                 else {
-                    # UTF-8 without BOM in PowerShell 5.1 and 7 (Out-File in 5.1 can only write UTF-8 with BOM).
-                    [System.IO.File]::WriteAllText($listPath, $content + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
-                    Write-Host "File list written to `"$listPath`"."
+                    try {
+                        # UTF-8 without BOM in PowerShell 5.1 and 7 (Out-File in 5.1 can only write UTF-8 with BOM).
+                        [System.IO.File]::WriteAllText($listPath, $content + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
+                        Write-Host "File list written to `"$listPath`"."
+                    }
+                    catch {
+                        Write-Error "Could not write `"$listPath`": $(Get-InnerMessage $_)"
+                        $fatalError = $true
+                    }
                 }
             }
         }
@@ -299,7 +313,7 @@ process {
             try { $selected = @($list | Where-Object 'FullName' -Match $Extract -ErrorAction Stop) }
             catch {
                 Write-Error "Invalid regular expression `"$Extract`": $(Get-InnerMessage $_)"
-                $erroroccured = $true
+                $fatalError = $true
                 return
             }
             # With -TGCAsFolder a successfully read .tgc is a folder: it is not written as a file, only its contents are.
@@ -314,8 +328,12 @@ process {
                     if ($file) { $extractedFiles.Add($file) }
                 }
             }
-            elseif (!$skipped) {
-                Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
+            else {
+                if (!$skipped) {
+                    Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
+                }
+                # Nothing to extract
+                $fatalError = $true
             }
         }
 
@@ -330,10 +348,22 @@ process {
             }
             if (!$found) {
                 Write-Host "Couldn't find any supported OoT, MQ or MM ROM."
+                $fatalError = $true
             }
         }
 
+        # Errors while extracting, and not a single file was written
+        if ($partialError -and $extractedFiles.Count -eq 0) {
+            $fatalError = $true
+        }
         $completed = $true
+    }
+    catch {
+        # Unexpected error (the expected ones are handled above). Reported like the others, so the end block still runs
+        # (pause, exit code) instead of the script being aborted.
+        Write-Error "Unexpected error: $(Get-InnerMessage $_)"
+        if ($extractedFiles.Count) { $partialError = $true }
+        else { $fatalError = $true }
     }
     finally {
         # Done with the image (also after an error).
@@ -361,7 +391,7 @@ process {
             try { $RSValidate.Invoke() | Write-Output }
             catch {
                 Write-Error "Error while checking the ROMs: $(Get-InnerMessage $_)"
-                $erroroccured = $true
+                $partialError = $true
             }
             finally { Close-HashScriptRunspace $RSValidate }
         }
@@ -373,7 +403,7 @@ process {
                     try { $header = [N64.RomHeader]::Read($File) }
                     catch {
                         Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
-                        $erroroccured = $true
+                        $partialError = $true
                     }
                     ([PSCustomObject]@{
                         Name       = $File.Name
@@ -392,6 +422,7 @@ end {
     # Always pause (also after errors or if nothing was extracted), otherwise the console window that was opened
     # by drag & drop on the .bat closes before the messages can be read. Never in list mode: its output may be piped.
     if (!$nopause -and !$ListFiles) { Pause }
-    if ($erroroccured) { exit 1 }
-    exit
+    if ($fatalError) { exit 1 }
+    if ($partialError) { exit 2 }
+    exit 0
 }

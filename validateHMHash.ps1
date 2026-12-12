@@ -1,4 +1,12 @@
 <#
+.DESCRIPTION
+Checks N64 ROMs (.z64) against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian).
+
+Exit codes:
+- 0: no errors.
+- 1: fatal error: none of the files could be checked, or -UpdateHashes found no list at all (neither a new nor an old one).
+- 2: an error occurred, but at least one file was checked (e.g. a file was not found or its ROM header could not be read), or -UpdateHashes could not update the list and kept the old one.
+
 .NOTES
 HM Hash Validator v25.04.04
 
@@ -214,6 +222,7 @@ Begin {
         }
         if (!$Hashes) {
             Write-Warning 'Could not update compatible sha1 hashes from GitHub!'
+            $script:hashUpdateFailed = $true
             # Fall back to the cached list. Outdated hashes are better than none at all.
             # lastUpdate stays old, so the next run tries to update again.
             if ($Data.Hashes) {
@@ -233,8 +242,12 @@ Begin {
         }
     }
 
+    # Exit code (see the help above)
+    $hashUpdateFailed = $false
+    $fileError = $false
+    $outputCount = 0
+
     $HMhashes = (Get-HMHashes).Hashes
-    $erroroccured = $false
 
 }
 
@@ -254,7 +267,7 @@ Process {
                     $e = $_.Exception
                     while ($e.InnerException) { $e = $e.InnerException }
                     Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $($e.Message)"
-                    $erroroccured = $true
+                    $fileError = $true
                     # Where it happened, for bug reports
                     Write-Verbose $_.ScriptStackTrace
                 }
@@ -276,10 +289,11 @@ Process {
                     HM_Game    = $HM_Game
                     HM_Type    = $HM_Type
                 })
+            $outputCount++
         }
         else {
             Write-Error "File `"$File`" not found!"
-            $erroroccured = $true
+            $fileError = $true
         }
     }
 }
@@ -288,6 +302,14 @@ End {
     if (!$nopause -and $fileIn) {
         Pause
     }
-    if ($erroroccured) { EXIT 1 }
-    EXIT
+    if ($UpdateHashes) {
+        if (!$HMhashes) { EXIT 1 }
+        if ($hashUpdateFailed) { EXIT 2 }
+        EXIT 0
+    }
+    if ($fileError) {
+        if ($outputCount -eq 0) { EXIT 1 }
+        EXIT 2
+    }
+    EXIT 0
 }
