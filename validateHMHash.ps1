@@ -288,8 +288,14 @@ Process {
                     Write-Verbose $_.ScriptStackTrace
                 }
             }
-            $FileHash = Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1
-            $Compat = $HMhashes | Where-Object sha1 -EQ $FileHash.Hash
+            # -ErrorAction Stop: Get-FileHash only writes an error (e.g. if the file is locked) and goes on otherwise
+            $FileHash = $null
+            try { $FileHash = Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1 -ErrorAction Stop }
+            catch {
+                Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $($_.Exception.Message)"
+                $fileError = $true
+            }
+            $Compat = if ($FileHash) { $HMhashes | Where-Object sha1 -EQ $FileHash.Hash }
             $HM_Game = $null    # reset for every file, otherwise a file without a match shows the game of the previous file
             $HM_Type = $null
             if ($Compat) {

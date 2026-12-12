@@ -420,10 +420,17 @@ process {
                         Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
                         $partialError = $true
                     }
+                    # -ErrorAction Stop: Get-FileHash only writes an error (e.g. if the file is locked) and goes on otherwise
+                    $sha1 = $null
+                    try { $sha1 = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1 -ErrorAction Stop).Hash }
+                    catch {
+                        Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $(Get-InnerMessage $_)"
+                        $partialError = $true
+                    }
                     ([PSCustomObject]@{
                         Name       = $File.Name
                         Path       = $File.Directory
-                        SHA1       = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1).Hash
+                        SHA1       = $sha1
                         N64_Header = $header
                         HM_Game    = $null
                         HM_Type    = $null
