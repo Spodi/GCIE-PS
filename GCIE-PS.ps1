@@ -76,6 +76,36 @@ begin {
         return $e.Message
     }
 
+    # validateHMHash.ps1 ($HashScript) always runs in its own runspace: for the hash update and for the check of the ROMs.
+    # It loads N64.psm1 itself. In Windows PowerShell 5.1 loading it again in this session (where GC.psm1 and N64.psm1 are
+    # already loaded) made every call to the N64 classes fail with a NullReferenceException. A new runspace has no modules loaded.
+    # A new runspace starts in the working directory of the process, not in the current PowerShell location: only pass absolute paths.
+    function New-HashScriptRunspace {
+        param([hashtable]$Parameters)
+        $instance = [powershell]::Create()
+        [void]$instance.AddCommand($HashScript).AddParameters($Parameters)
+        if ($VerbosePreference -ne 'SilentlyContinue') { [void]$instance.AddParameter('Verbose') }
+        return $instance
+    }
+
+    # Shows the messages of the runspace (they stay in its streams otherwise) and closes it.
+    # -ErrorsAsWarnings: for the hash update, its errors don't change the exit code (the check still works with the old list).
+    function Close-HashScriptRunspace {
+        param([powershell]$Instance, [switch]$ErrorsAsWarnings)
+        foreach ($record in $Instance.Streams.Verbose) { Write-Verbose $record.Message }
+        foreach ($record in $Instance.Streams.Warning) { Write-Warning $record.Message }
+        foreach ($record in $Instance.Streams.Error) {
+            if ($ErrorsAsWarnings) {
+                Write-Warning "Hash update: $($record.Exception.Message)"
+            }
+            else {
+                Write-Error -ErrorRecord $record
+                $script:erroroccured = $true
+            }
+        }
+        $Instance.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
+    }
+
     # Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension .n64 changed to .z64.
     # Files inside a .tgc go into a folder named like the .tgc (including its extension).
     function Get-OutputRelativePath {
@@ -231,11 +261,8 @@ process {
         }
 
         # Updates the list of compatible hashes in the background while the files are extracted.
-        # A new runspace starts in the working directory of the process, not in the current PowerShell location, so only absolute paths are used there.
         if (!$ListFiles -and (Test-Path -LiteralPath $HashScript -PathType Leaf)) {
-            $RSHashes = [powershell]::Create()
-            $RSHashes.Runspace.SessionStateProxy.SetVariable('HashScript', $HashScript)
-            [void]$RSHashes.AddScript({ & $HashScript -UpdateHashes })
+            $RSHashes = New-HashScriptRunspace @{ UpdateHashes = $true }
             $RSHashesHandle = $RSHashes.BeginInvoke()
         }
 
@@ -316,15 +343,12 @@ process {
                 # Wait for the hash update, the validation below needs the updated list.
                 try { [void]$RSHashes.EndInvoke($RSHashesHandle) }
                 catch { Write-Warning "Could not update the list of compatible hashes: $(Get-InnerMessage $_)" }
-                # Warnings and non-terminating errors of the runspace don't show up on their own, they stay in its streams.
-                foreach ($record in $RSHashes.Streams.Warning) { Write-Warning $record.Message }
-                foreach ($record in $RSHashes.Streams.Error) { Write-Warning "Hash update: $($record.Exception.Message)" }
             }
             else {
                 # Something went wrong above: no validation follows, so don't wait for the update.
                 $RSHashes.Stop()
             }
-            $RSHashes.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
+            Close-HashScriptRunspace $RSHashes -ErrorsAsWarnings
         }
     }
 
@@ -333,7 +357,13 @@ process {
     $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
     if ($extractedRoms.Count) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
-            $extractedRoms | & $HashScript -nopause -NoUpdate | Write-Output
+            $RSValidate = New-HashScriptRunspace @{ fileIn = [System.IO.FileInfo[]]$extractedRoms; nopause = $true; NoUpdate = $true }
+            try { $RSValidate.Invoke() | Write-Output }
+            catch {
+                Write-Error "Error while checking the ROMs: $(Get-InnerMessage $_)"
+                $erroroccured = $true
+            }
+            finally { Close-HashScriptRunspace $RSValidate }
         }
         else {
             $extractedRoms | ForEach-Object {
