@@ -259,7 +259,7 @@ process {
             Format    = $format
             # A TGC has no disc header (no game ID or game name)
             GC_Header = if ($Image -is [GC.Disc]) { $Image.ToString() } else { '-' }
-            #SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash
+            # SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash  # disabled: hashing the whole image (up to 1.4 GB) takes too long
         } | Format-List | Out-String).Trim() | Out-Host
 
         $list = $Image.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
@@ -399,7 +399,7 @@ process {
 
     # Only the ROMs are checked: with -Extract any file can be extracted, but only ROMs can be in the hash lists.
     # Extracted ROMs always end with .z64, because .n64 is renamed on extraction (see Get-OutputRelativePath).
-    $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
+    $extractedRoms = @($extractedFiles) # $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
     if ($extractedRoms.Count) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
             $RSValidate = New-HashScriptRunspace @{ fileIn = [string[]]$extractedRoms.FullName; nopause = $true; NoUpdate = $true }
