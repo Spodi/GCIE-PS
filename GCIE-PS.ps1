@@ -4,7 +4,7 @@ Extracts or lists files from an uncompressed GameCube image (gcm/iso) or a stand
 
 The format is detected by the content of the file, the file extension doesn't matter. Compressed images (GCZ, CISO, WIA, RVZ) are not supported, convert them to ISO with Dolphin first.
 
-Extracted files and file lists are written to the current folder. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
+Extracted files and file lists are written to the current folder, or to the folder given with -Destination. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
 
 The automatic extraction also checks the extracted ROMs against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian). The lists are downloaded from GitHub and kept for an hour. If GitHub can't be reached, the last downloaded lists are used.
 
@@ -56,16 +56,18 @@ param (
     [Parameter(ParameterSetName = 'List', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'Default', Position = 0, Mandatory)]
     [string]$fileIn,
-    # Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the current folder.
+    # Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the output folder (see -Destination).
     [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string]$Extract,
-    # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the current folder.
+    # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the output folder (see -Destination).
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
     # Does not pause at the end to keep the console open (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
     # Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
     [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder,
     # Overwrites existing files instead of skipping them.
-    [switch] $Force
+    [switch] $Force,
+    # Folder for the extracted files and file lists. Default: the current folder. It is created if it doesn't exist.
+    [string] $Destination
 )
 
 begin {
@@ -218,7 +220,10 @@ process {
     # Relative paths are relative to the PowerShell location. .NET resolves them against the working directory of the process instead, which can differ.
     $fileIn = (Resolve-Path -LiteralPath $fileIn).ProviderPath
     $fileInfo = [System.IO.FileInfo] $fileIn
-    $OutDir = (Get-Location).ProviderPath
+    # Output folder: -Destination or the current folder. Relative paths are relative to the PowerShell location
+    # (GetUnresolvedProviderPathFromPSPath doesn't expand wildcards and works for folders that don't exist yet).
+    if ($Destination) { $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination) }
+    else { $OutDir = (Get-Location).ProviderPath }
     $HashScript = Join-Path $PSScriptRoot 'validateHMHash.ps1'
 
     $Stream = $null
@@ -265,6 +270,16 @@ process {
         foreach ($entry in $list) {
             if ($entry.LoadError) {
                 Write-Warning "Could not read `"$($entry.FullName)`" as TGC, it is treated as a normal file: $($entry.LoadError)"
+            }
+        }
+
+        # Creates the output folder if it doesn't exist yet (-Destination). Not needed when the list is only sent to the pipeline.
+        if ($ListFiles -ne 'Object') {
+            try { [void][System.IO.Directory]::CreateDirectory($OutDir) }
+            catch {
+                Write-Error "Could not create the output folder `"$OutDir`": $(Get-InnerMessage $_)"
+                $fatalError = $true
+                return
             }
         }
 
