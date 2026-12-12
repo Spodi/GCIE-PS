@@ -328,21 +328,22 @@ process {
         }
     }
 
-    if ($extractedFiles.Count) {
+    # Only the ROMs are checked: with -Extract any file can be extracted, but only ROMs can be in the hash lists.
+    # Extracted ROMs always end with .z64, because .n64 is renamed on extraction (see Get-OutputRelativePath).
+    $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
+    if ($extractedRoms.Count) {
         if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
-            $extractedFiles | & $HashScript -nopause -NoUpdate | Write-Output
+            $extractedRoms | & $HashScript -nopause -NoUpdate | Write-Output
         }
         else {
-            $extractedFiles | ForEach-Object {
+            $extractedRoms | ForEach-Object {
                 if (Test-Path -LiteralPath $_ -PathType Leaf) {
                     $header = $null
                     $File = [System.IO.FileInfo] $_
-                    if ($File.Extension -eq '.z64') {
-                        try { $header = [N64.RomHeader]::Read($File) }
-                        catch {
-                            Write-Error 'Error while reading N64 Rom file.'
-                            Write-Verbose $_
-                        }
+                    try { $header = [N64.RomHeader]::Read($File) }
+                    catch {
+                        Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
+                        $erroroccured = $true
                     }
                     ([PSCustomObject]@{
                         Name       = $File.Name
