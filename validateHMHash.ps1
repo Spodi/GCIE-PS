@@ -215,31 +215,43 @@ Begin {
             owner   = 'HarbourMasters'
             rawFile = '/docs/supportedHashes.json'
         }
-        $Hashes = & {
-            Get-Hashes @params -repo 'Shipwright' | Add-Member 'Game' 'SoH' -PassThru -ErrorAction SilentlyContinue
-            Get-Hashes @params -repo '2ship2harkinian' | Add-Member 'Game' '2S2H' -PassThru -ErrorAction SilentlyContinue
-            #Get-Hashes @params -repo 'Starship' | Add-Member 'Game' 'Starship' -PassThru -ErrorAction SilentlyContinue
-        }
-        if (!$Hashes) {
-            Write-Warning 'Could not update compatible sha1 hashes from GitHub!'
-            $script:hashUpdateFailed = $true
-            # Fall back to the cached list. Outdated hashes are better than none at all.
-            # lastUpdate stays old, so the next run tries to update again.
-            if ($Data.Hashes) {
-                Write-Warning 'Using the hashes from the last successful update.'
-                return $Data
+        $ports = @(
+            @{ Repo = 'Shipwright'; Game = 'SoH' }
+            @{ Repo = '2ship2harkinian'; Game = '2S2H' }
+            #@{ Repo = 'Starship'; Game = 'Starship' }
+        )
+        $Hashes = foreach ($port in $ports) {
+            $new = Get-Hashes @params -repo $port.Repo
+            if ($new) {
+                $new | Add-Member 'Game' $port.Game -PassThru -ErrorAction SilentlyContinue
+            }
+            else {
+                # Fall back to the hashes of this port from the last successful update. Outdated hashes are better than none at all.
+                $script:hashUpdateFailed = $true
+                $old = @($Data.Hashes | Where-Object Game -EQ $port.Game)
+                if ($old.Count) {
+                    Write-Warning "Could not update the hashes of $($port.Game) from GitHub! Using the hashes from the last successful update."
+                    $old
+                }
+                else {
+                    Write-Warning "Could not update the hashes of $($port.Game) from GitHub!"
+                }
             }
         }
-        else {
 
-            $Data = [PSCustomObject]@{
-                Hashes = $Hashes
-                lastUpdate = $now
-            }
-            Write-TextFile $HashFile ($Data | ConvertTo-Json)
-            return $Data
+        if (!$Hashes) { return }
 
+        $Data = [PSCustomObject]@{
+            Hashes     = $Hashes
+            lastUpdate = $now
         }
+        if ($script:hashUpdateFailed) {
+            # Not every port could be updated: the list is saved anyway (new hashes where the update worked, old ones where
+            # it failed), but marked as outdated, so the next run tries again instead of waiting an hour.
+            $Data.lastUpdate = $now.AddHours(-1)
+        }
+        Write-TextFile $HashFile ($Data | ConvertTo-Json)
+        return $Data
     }
 
     # Exit code (see the help above)
