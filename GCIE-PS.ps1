@@ -55,11 +55,11 @@ param (
     [Parameter(ParameterSetName = 'Extract', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'List', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'Default', Position = 0, Mandatory)]
-    [string]$fileIn,
+    [string] $fileIn,
     # Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the output folder (see -Destination).
-    [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string]$Extract,
+    [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string] $Extract,
     # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the output folder (see -Destination).
-    [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
+    [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)] [ValidateSet('Object', 'Text', 'Json')] [string] $ListFiles,
     # Does not pause at the end to keep the console open (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
     # Doesn't update the lists of supported ROMs from GitHub, only uses the last downloaded ones (HMHashes.json), no matter how old they are.
@@ -353,7 +353,7 @@ process {
 
         elseif ($Extract) {
             # -ErrorAction Stop: otherwise an invalid regular expression only prints an error for every file and carries on
-            try { $selected = @($list | Where-Object 'FullName' -Match $Extract -ErrorAction Stop) }
+            try { $selected = @($list | Where-Object 'FullName' -match $Extract -ErrorAction Stop) }
             catch {
                 Write-Error "Invalid regular expression `"$Extract`": $(Get-InnerMessage $_)"
                 $fatalError = $true

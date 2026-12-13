@@ -137,7 +137,7 @@ class GCBitConverter {
 class ImageFile {
     # Opens an image for reading. Relative paths are resolved against the PowerShell location (not the .NET working directory).
     static [System.IO.FileStream]Open([string]$Path) {
-        if (-not [System.IO.Path]::IsPathRooted($Path)) {
+        if (![System.IO.Path]::IsPathRooted($Path)) {
             $Path = Join-Path (Get-Location).ProviderPath $Path
         }
         return [System.IO.File]::Open([System.IO.Path]::GetFullPath($Path), 'Open', 'Read', 'Read')
@@ -727,7 +727,7 @@ class FileEntry : FSEntry {
             throw "The stream belongs to `"$($Stream.Name)`", but `"$($this.FullName)`" is stored in `"$($this.ImagePath)`"."
         }
 
-        if (-not [System.IO.Path]::IsPathRooted($fileOut)) {
+        if (![System.IO.Path]::IsPathRooted($fileOut)) {
             $fileOut = Join-Path (Get-Location).ProviderPath $fileOut
         }
         $fullPath = [System.IO.Path]::GetFullPath($fileOut)

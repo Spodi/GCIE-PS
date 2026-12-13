@@ -108,7 +108,7 @@ class N64BitConverter {
 class RomFile {
     # Opens a ROM for reading. Relative paths are resolved against the PowerShell location (not the .NET working directory).
     static [System.IO.FileStream]Open([string]$Path) {
-        if (-not [System.IO.Path]::IsPathRooted($Path)) {
+        if (![System.IO.Path]::IsPathRooted($Path)) {
             $Path = Join-Path (Get-Location).ProviderPath $Path
         }
         return [System.IO.File]::Open([System.IO.Path]::GetFullPath($Path), 'Open', 'Read', 'Read')

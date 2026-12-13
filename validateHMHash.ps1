@@ -246,7 +246,7 @@ Begin {
             else {
                 # Fall back to the hashes of this port from the last successful update. Outdated hashes are better than none at all.
                 $script:hashUpdateFailed = $true
-                $old = @($Data.Hashes | Where-Object Game -EQ $port.Game)
+                $old = @($Data.Hashes | Where-Object Game -eq $port.Game)
                 if ($old.Count) {
                     Write-Warning "Could not update the list of supported ROMs of $($port.Game) from GitHub. Using the list from the last successful update."
                     $old
@@ -277,7 +277,7 @@ Begin {
     $fileError = $false
     $outputCount = 0
 
-    $HMhashes = (Get-HMHashes).Hashes
+    $HMHashes = (Get-HMHashes).Hashes
 
 }
 
@@ -292,7 +292,7 @@ Process {
         # FullName: the same absolute path that is used for reading the header below.
         if (Test-Path -LiteralPath $File.FullName -PathType Leaf) {
             $header = $null
-            if ($File.Extension -EQ '.z64') {
+            if ($File.Extension -eq '.z64') {
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
                     Write-Error "Error while reading the N64 ROM `"$($File.Name)`": $(Get-InnerMessage $_)"
@@ -308,7 +308,7 @@ Process {
                 Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $(Get-InnerMessage $_)"
                 $fileError = $true
             }
-            $Compat = if ($FileHash) { $HMhashes | Where-Object sha1 -EQ $FileHash.Hash }
+            $Compat = if ($FileHash) { $HMHashes | Where-Object sha1 -eq $FileHash.Hash }
             $HM_Game = $null    # reset for every file, otherwise a file without a match shows the game of the previous file
             $HM_Type = $null
             if ($Compat) {
@@ -338,7 +338,7 @@ End {
         Pause
     }
     if ($UpdateHashes) {
-        if (!$HMhashes) { EXIT 1 }
+        if (!$HMHashes) { EXIT 1 }
         if ($hashUpdateFailed) { EXIT 2 }
         EXIT 0
     }
