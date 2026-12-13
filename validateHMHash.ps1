@@ -216,7 +216,10 @@ Begin {
         if ($Data.Hashes -and ($NoUpdate -or ([DateTimeOffset]$Data.lastUpdate.AddHours(1) -gt $now))) {
             return $Data
         }
-        if ($NoUpdate) { return }
+        if ($NoUpdate) {
+            Write-Warning "No cached list of compatible hashes found (`"$HashFile`"). Run once without -NoUpdate to download it."
+            return
+        }
         Write-Host 'Updating hashes from GitHub.'
         $params = @{
             owner   = 'HarbourMasters'
