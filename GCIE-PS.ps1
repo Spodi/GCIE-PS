@@ -372,7 +372,7 @@ process {
             }
             else {
                 if (!$skipped) {
-                    Write-Host "Could not find any file or path matching the regular expression `"$Extract`"."
+                    Write-Error "Could not find any file or path matching the regular expression `"$Extract`"."
                 }
                 # Nothing to extract
                 $fatalError = $true
@@ -388,7 +388,7 @@ process {
                 }
             }
             if (!$found) {
-                Write-Host "Could not find any supported OoT, MQ or MM ROM."
+                Write-Error "Could not find any supported OoT, MQ or MM ROM."
                 $fatalError = $true
             }
         }
