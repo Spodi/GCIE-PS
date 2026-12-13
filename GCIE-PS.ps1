@@ -287,7 +287,7 @@ process {
             Format    = $format
             # A TGC has no disc header (no game ID or game name)
             GC_Header = if ($Image -is [GC.Disc]) { $Image.ToString() } else { '-' }
-            # SHA1   = (Get-FileHash $FileIn -Algorithm SHA1).Hash  # disabled: hashing the whole image (up to 1.4 GB) takes too long
+            # No SHA1 of the image: hashing the whole image (up to 1.4 GB) takes too long.
         } | Format-List | Out-String).Trim() | Out-Host
 
         $list = $Image.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
@@ -322,7 +322,6 @@ process {
                 $list | Write-Output
             }
             else {
-                # The files are sorted by their position in the image
                 $table = $list | Sort-Object FileOffset | Select-Object FileOffset, Size, Path, Name
                 if ($ListFiles -eq 'Json') {
                     $fileName = 'FileList.json'

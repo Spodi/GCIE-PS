@@ -236,7 +236,6 @@ Begin {
         $ports = @(
             @{ Repo = 'Shipwright'; Game = 'SoH' }
             @{ Repo = '2ship2harkinian'; Game = '2S2H' }
-            #@{ Repo = 'Starship'; Game = 'Starship' }
         )
         $Hashes = foreach ($port in $ports) {
             $new = Get-Hashes @params -repo $port.Repo

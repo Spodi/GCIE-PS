@@ -61,7 +61,7 @@ enum RegionCode {
     Europe_Z = 0x5a #Z
 }
 
-# Just a little thing to not let me confuse those two.
+# Type of an FST entry, as stored in its directory flag.
 enum FSEntryType {
     File = 0
     Directory = 1
@@ -609,9 +609,9 @@ class FSEntry {
         # One pass: name from the string table, path, and (optionally) reading the TGC.
         # The FST is in index order and a directory always comes before its children, so the path of the parent
         # is already known when its children are processed. That keeps the entries in index order (no grouping/sorting).
-        # Funny enough "& {Process { }}"  is MUCH faster then "Foreach-Object { }" and does the same.
         $sjis = [System.Text.Encoding]::GetEncoding(932)    # get it once, not once per entry
         $dirPath = @{ 0 = '/' }    # relative path of every directory by index (keys are cast to [int], hashtable keys of different numeric types don't match)
+        # "& { process { } }" is much faster than ForEach-Object and does the same here.
         $FST = $FST | & { process {
                 $start = [int]$_.NameOffsetIntoStringTable
                 if ($start -gt $FSTStringTable.Length) {
@@ -673,7 +673,6 @@ class RootEntry : FSEntry {
     }
 
     RootEntry([byte[]]$value) {
-        # Why does the Profiler (Trace-Script) crash here?
         $this.RawData = [FSEntryRaw]::new($value)
     }
 
