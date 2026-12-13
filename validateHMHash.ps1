@@ -54,6 +54,14 @@ Begin {
     # counts as failed: the last downloaded lists of supported ROMs are used then.
     $WebTimeoutSec = 15
 
+    # Errors from class methods and web requests come wrapped in other exceptions. This returns the message of the innermost one.
+    function Get-InnerMessage {
+        param($ErrorRecord)
+        $e = $ErrorRecord.Exception
+        while ($e.InnerException) { $e = $e.InnerException }
+        return $e.Message
+    }
+
     # Writes UTF-8 without BOM in PowerShell 5.1 and 7. The text goes to a temp file first and is then moved over the
     # target, so an interrupted write (e.g. a stopped background update) never leaves a half-written file behind.
     function Write-TextFile {
@@ -188,7 +196,7 @@ Begin {
         catch {
             # A warning, not an error: a failed update is no error of the check, the old list is used then (see Get-HMHashes).
             # GCIE-PS.ps1 counts errors of this script as errors of the check.
-            Write-Warning "Could not get the latest release of $repo from GitHub: $($_.Exception.Message)"
+            Write-Warning "Could not get the latest release of $repo from GitHub: $(Get-InnerMessage $_)"
             $ProgressPreference = $prevProg
             return
         }
@@ -196,13 +204,13 @@ Begin {
         # raw.githubusercontent.com accepts tag names directly, so the commit of the tag doesn't have to be looked up.
         # "refs/tags/" makes sure the tag is used, even if a branch has the same name.
         try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/refs/tags/' + $latestTag + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
-        catch { Write-Verbose "Could not download the list of supported ROMs of release $latestTag of $repo`: $($_.Exception.Message)" }
+        catch { Write-Verbose "Could not download the list of supported ROMs of release $latestTag of $repo`: $(Get-InnerMessage $_)" }
 
         if (!$content) {
             Write-Warning "Could not download the list of supported ROMs of the latest release of $repo. Falling back to the default branch."
             # "HEAD" stands for the default branch of the repository, so its name doesn't have to be requested from the API.
             try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/HEAD' + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' 'default branch' -PassThru } } }
-            catch { Write-Verbose "Could not download the list of supported ROMs of the default branch of $repo`: $($_.Exception.Message)" }
+            catch { Write-Verbose "Could not download the list of supported ROMs of the default branch of $repo`: $(Get-InnerMessage $_)" }
         }
         $ProgressPreference = $prevProg
         return $content
@@ -287,10 +295,7 @@ Process {
             if ($File.Extension -EQ '.z64') {
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
-                    # Errors from class methods come wrapped in other exceptions: show the message of the innermost one.
-                    $e = $_.Exception
-                    while ($e.InnerException) { $e = $e.InnerException }
-                    Write-Error "Error while reading the N64 ROM `"$($File.Name)`": $($e.Message)"
+                    Write-Error "Error while reading the N64 ROM `"$($File.Name)`": $(Get-InnerMessage $_)"
                     $fileError = $true
                     # Where it happened, for bug reports
                     Write-Verbose $_.ScriptStackTrace
@@ -300,7 +305,7 @@ Process {
             $FileHash = $null
             try { $FileHash = Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1 -ErrorAction Stop }
             catch {
-                Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $($_.Exception.Message)"
+                Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $(Get-InnerMessage $_)"
                 $fileError = $true
             }
             $Compat = if ($FileHash) { $HMhashes | Where-Object sha1 -EQ $FileHash.Hash }
