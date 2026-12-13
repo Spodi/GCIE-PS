@@ -141,7 +141,7 @@ class GameCode {
     [string] $SystemID
     [string] $GameID
     [string] $RegionCode    # The code character exactly as stored (e.g. "E"), also if it is not in the RegionCode enum.
-    [string] $Region        # Name of the region from the RegionCode enum, "Unknown" if the code is not in there (ScriptProperty, see below).
+    # [string] $Region        # Name of the region from the RegionCode enum, "Unknown" if the code is not in there (ScriptProperty, see below).
 
     GameCode() {
 
@@ -216,7 +216,7 @@ class LibultraVersion {
 class RomHeader {
     [ValidateCount(0x4, 0x4)][byte[]] $PI_BSD_DOM1_Configuration_Flags # Should be 0x80371240 for official ROMs. This is NOT an indicator for endianess, but flags for the max read speed on the catridge!
     [uint32] $RawClockRate # Should be 0x0000000F except for a few selected ROMs.
-    [uint32] $ClockRate # Count register rate as libultra uses it: (RawClockRate AND 0xFFFFFFF0), 0 replaced by 62500000, times 0.75. The standard RawClockRate 0x0F gives 46875000. See https://n64brew.dev/wiki/ROM_Header
+    # [uint32] $ClockRate # Count register rate as libultra uses it: (RawClockRate AND 0xFFFFFFF0), 0 replaced by 62500000, times 0.75. The standard RawClockRate 0x0F gives 46875000. See https://n64brew.dev/wiki/ROM_Header
     [uint32] $BootAdress
     [LibultraVersion] $LibultraVersion
     [uint64] $CheckCode

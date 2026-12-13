@@ -218,7 +218,7 @@ class GameCode {
     [string] $SystemID
     [string] $GameID
     [string] $RegionCode    # The code character exactly as stored (e.g. "E"), also if it is not in the RegionCode enum.
-    [string] $Region        # Name of the region from the RegionCode enum, "Unknown" if the code is not in there (ScriptProperty, see below).
+    # [string] $Region        # Name of the region from the RegionCode enum, "Unknown" if the code is not in there (ScriptProperty, see below).
 
     GameCode() {
 
@@ -365,7 +365,7 @@ class TGCHeader {
     [ValidateCount(0x4, 0x4)][byte[]] $Unknown1
     [uint32] $HeaderSize
     [uint32] $RelativeFSTOffset
-    [uint32] $FSTOffset
+    # [uint32] $FSTOffset    # ScriptProperty, see Update-TypeData below
     [uint32] $FSTSize
     [uint32] $FSTSizeMax
     [uint32] $MainExecutableOffset
@@ -375,7 +375,7 @@ class TGCHeader {
     [uint32] $BannerOffset
     [uint32] $BannerSize
     [uint32] $VirtualFileAreaOffset
-    [int32] $TGCOffsetShift
+    # [int32] $TGCOffsetShift    # ScriptProperty, see Update-TypeData below
 
 
     TGCHeader() {}
@@ -466,13 +466,13 @@ class FSEntryRaw {
 }
 class FSEntry {
     hidden [string] $ImagePath # full path of the image this entry belongs to
-    [FSEntryType] $Type
+    # [FSEntryType] $Type    # ScriptProperty, see Update-TypeData below
     [uint32] $Index
     [string] $RelativePath
-    [string] $Path
-    [uint32] $NameOffsetIntoStringTable
+    # [string] $Path    # ScriptProperty, see Update-TypeData below
+    # [uint32] $NameOffsetIntoStringTable    # ScriptProperty, see Update-TypeData below
     [string] $Name
-    [string] $FullName
+    # [string] $FullName    # ScriptProperty, see Update-TypeData below
     [uint32] $ParentDirIndex
     [FSEntryRaw] $RawData
 
@@ -666,7 +666,7 @@ Update-TypeData -TypeName 'FSEntry' -MemberName 'Path' -MemberType ScriptPropert
 Update-TypeData -TypeName 'FSEntry' -DefaultDisplayPropertySet Type, FileOffset, Size, Path, Name -Force
 
 class RootEntry : FSEntry {
-    [uint32] $EntryCount
+    # [uint32] $EntryCount    # ScriptProperty, see Update-TypeData below
 
     RootEntry() {
         $this.RawData = [FSEntryRaw]::new()
@@ -686,9 +686,9 @@ Update-TypeData -TypeName 'RootEntry' -MemberName 'EntryCount' -MemberType Scrip
 } -Force
 
 class FileEntry : FSEntry {
-    [uint32] $FileOffset
+    # [uint32] $FileOffset    # ScriptProperty, see Update-TypeData below
     [int32] $TGCOffsetShift
-    [uint32] $Size
+    # [uint32] $Size    # ScriptProperty, see Update-TypeData below
     [string] $LoadError
 
     FileEntry() {
@@ -797,7 +797,7 @@ Update-TypeData -TypeName 'FileEntry' -MemberName 'FullName' -MemberType ScriptP
 } -Force
 
 class DirectoryEntry : FSEntry {
-    hidden [uint32] $NextDirIndex
+    # hidden [uint32] $NextDirIndex    # ScriptProperty, see Update-TypeData below
 
     DirectoryEntry([byte[]]$value) {
         $this.RawData = [FSEntryRaw]::new($value)
