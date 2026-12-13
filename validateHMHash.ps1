@@ -50,6 +50,9 @@ Begin {
     # The cache files always live next to this script, no matter what the current folder is.
     $RateLimitFile = Join-Path $PSScriptRoot 'GitHub_RateLimits.json'
     $HashFile = Join-Path $PSScriptRoot 'HMHashes.json'
+    # Without a timeout, Invoke-WebRequest waits forever for a connection that doesn't answer. On a timeout the request
+    # counts as failed: the cached hash list is used then.
+    $WebTimeoutSec = 15
 
     # Writes UTF-8 without BOM in PowerShell 5.1 and 7. The text goes to a temp file first and is then moved over the
     # target, so an interrupted write (e.g. a stopped background update) never leaves a half-written file behind.
@@ -124,7 +127,7 @@ Begin {
         }
 
         try {
-            $request = Invoke-WebRequest -UseBasicParsing -Uri $Uri
+            $request = Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri $Uri
             $response = $request
             $RequestError = 0
         }
@@ -192,13 +195,13 @@ Begin {
 
         # raw.githubusercontent.com accepts tag names directly, so the commit of the tag doesn't have to be looked up.
         # "refs/tags/" makes sure the tag is used, even if a branch has the same name.
-        try { $content = ((Invoke-WebRequest -UseBasicParsing -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/refs/tags/' + $latestTag + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
+        try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/refs/tags/' + $latestTag + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
         catch { }
 
         if (!$content) {
             Write-Warning 'Could not find compatible hashes for latest release. Falling back to latest default branch.'
             # "HEAD" stands for the default branch of the repository, so its name doesn't have to be requested from the API.
-            try { $content = ((Invoke-WebRequest -UseBasicParsing -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/HEAD' + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' 'default branch' -PassThru } } }
+            try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/HEAD' + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' 'default branch' -PassThru } } }
             catch { }
         }
         $ProgressPreference = $prevProg
