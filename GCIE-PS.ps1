@@ -311,12 +311,13 @@ process {
         }
 
         if ($ListFiles) {
-            $sorted = $list | Sort-Object FileOffset
             if ($ListFiles -eq 'Object') {
-                $sorted | Write-Output
+                # Unsorted, in the order of the file system (FST): every entry goes down the pipeline on its own
+                $list | Write-Output
             }
             else {
-                $table = $sorted | Select-Object FileOffset, Size, Path, Name
+                # The files are sorted by their position in the image
+                $table = $list | Sort-Object FileOffset | Select-Object FileOffset, Size, Path, Name
                 if ($ListFiles -eq 'Json') {
                     $fileName = 'FileList.json'
                     $content = $table | ConvertTo-Json
