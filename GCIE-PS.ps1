@@ -433,12 +433,11 @@ process {
 
     # Without validateHMHash.ps1 the extracted ROMs are only hashed here (no check against the lists of compatible hashes).
     # Only the ROMs: with -Extract any file can be extracted. Extracted ROMs always end with .z64, because .n64 is renamed on extraction.
-    $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
-    if ($extractedRoms.Count -and !$HashCheck) {
-        $extractedRoms | ForEach-Object {
-            if (Test-Path -LiteralPath $_ -PathType Leaf) {
+    if (!$HashCheck) {
+        $extractedFiles | Where-Object { $_.Extension -eq '.z64' } | ForEach-Object {
+            if (Test-Path -LiteralPath $_.FullName -PathType Leaf) {
                 $header = $null
-                $File = [System.IO.FileInfo] $_
+                $File = $_
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
                     Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
