@@ -38,8 +38,8 @@ Using Module '.\N64.psm1'
 param (
     # Paths as text: a [FileInfo] parameter would resolve relative paths against the working directory of the process instead
     # of the current PowerShell location. Files from Get-ChildItem are bound by their FullName (alias).
-    [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName, Position = 0, ValueFromRemainingArguments)] [Alias('FullName')] [string[]] $fileIn,
-    [Parameter(ParameterSetName = 'Default')] [switch] $nopause,
+    [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName, Position = 0, ValueFromRemainingArguments)] [Alias('FullName')] [string[]] $FileIn,
+    [Parameter(ParameterSetName = 'Default')] [switch] $NoPause,
     # Only uses the last downloaded lists of supported ROMs (HMHashes.json), no matter how old they are.
     [Parameter(ParameterSetName = 'Default')] [switch] $NoUpdate,
     # Only updates the lists of supported ROMs (HMHashes.json) and does nothing else.
@@ -282,7 +282,7 @@ Begin {
 }
 
 Process {
-    foreach ($Path in $fileIn) {
+    foreach ($Path in $FileIn) {
         if (!$Path) {
             continue
         }
@@ -334,7 +334,7 @@ Process {
 }
 
 End {
-    if (!$nopause -and $fileIn) {
+    if (!$NoPause -and $FileIn) {
         Pause
     }
     if ($UpdateHashes) {

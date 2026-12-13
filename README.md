@@ -21,7 +21,7 @@ Exit codes:
 - 2: an error occurred, but the script went on and wrote at least one file (e.g. one file could not be extracted or a ROM could not be checked).
 
 ## PARAMETER
-### -fileIn <String\>
+### -FileIn <String\>
 **[MANDATORY]**\
 GameCube image (uncompressed gcm/iso) or standalone .tgc file to extract or list files from.
 
@@ -40,7 +40,7 @@ Overwrites existing files instead of skipping them.
 ### -Destination <String\>
 Folder for the extracted files and file lists. Default: the current folder. It is created if it doesn't exist.
 
-### -nopause
+### -NoPause
 Does not pause at the end to keep the console open (useful for automation).
 
 ### -NoUpdate
@@ -48,7 +48,7 @@ Doesn't update the lists of supported ROMs from GitHub, only uses the last downl
 
 ## SYNTAX
 ```
-.\GCIE-PS.ps1 [-fileIn] <String> [-nopause] [-NoUpdate] [-Force] [-Destination <String>]
-.\GCIE-PS.ps1 [-fileIn] <String> [-ListFiles] <String> [-TGCAsFolder] [-Force] [-Destination <String>]
-.\GCIE-PS.ps1 [-fileIn] <String> [-Extract] <String> [-nopause] [-NoUpdate] [-TGCAsFolder] [-Force] [-Destination <String>]
+.\GCIE-PS.ps1 [-FileIn] <String> [-NoPause] [-NoUpdate] [-Force] [-Destination <String>]
+.\GCIE-PS.ps1 [-FileIn] <String> [-ListFiles] <String> [-TGCAsFolder] [-Force] [-Destination <String>]
+.\GCIE-PS.ps1 [-FileIn] <String> [-Extract] <String> [-NoPause] [-NoUpdate] [-TGCAsFolder] [-Force] [-Destination <String>]
 ```

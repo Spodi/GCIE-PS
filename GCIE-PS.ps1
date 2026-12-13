@@ -55,13 +55,13 @@ param (
     [Parameter(ParameterSetName = 'Extract', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'List', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'Default', Position = 0, Mandatory)]
-    [string] $fileIn,
+    [string] $FileIn,
     # Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the output folder (see -Destination).
     [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string] $Extract,
     # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the output folder (see -Destination).
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)] [ValidateSet('Object', 'Text', 'Json')] [string] $ListFiles,
     # Does not pause at the end to keep the console open (useful for automation).
-    [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
+    [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $NoPause,
     # Doesn't update the lists of supported ROMs from GitHub, only uses the last downloaded ones (HMHashes.json), no matter how old they are.
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $NoUpdate,
     # Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
@@ -95,7 +95,7 @@ begin {
     # A new runspace starts in the working directory of the process, not in the current PowerShell location: only pass absolute paths.
     function Start-HashCheck {
         $instance = [powershell]::Create()
-        [void]$instance.AddCommand($HashScript).AddParameter('nopause')
+        [void]$instance.AddCommand($HashScript).AddParameter('NoPause')
         if ($VerbosePreference -ne 'SilentlyContinue') { [void]$instance.AddParameter('Verbose') }
         if ($NoUpdate) { [void]$instance.AddParameter('NoUpdate') }
         # The input stays open: the paths of the extracted ROMs are added one by one (see Add-ExtractedFile)
@@ -242,14 +242,14 @@ begin {
     }
 }
 process {
-    if (!(Test-Path -LiteralPath $fileIn -PathType Leaf)) {
-        Write-Error "File `"$fileIn`" not found."
+    if (!(Test-Path -LiteralPath $FileIn -PathType Leaf)) {
+        Write-Error "File `"$FileIn`" not found."
         $fatalError = $true
         return
     }
     # Relative paths are relative to the PowerShell location. .NET resolves them against the working directory of the process instead, which can differ.
-    $fileIn = (Resolve-Path -LiteralPath $fileIn).ProviderPath
-    $fileInfo = [System.IO.FileInfo] $fileIn
+    $FileIn = (Resolve-Path -LiteralPath $FileIn).ProviderPath
+    $fileInfo = [System.IO.FileInfo] $FileIn
     # Output folder: -Destination or the current folder. Relative paths are relative to the PowerShell location
     # (GetUnresolvedProviderPathFromPSPath doesn't expand wildcards and works for folders that don't exist yet).
     if ($Destination) { $OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Destination) }
@@ -263,7 +263,7 @@ process {
     try {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
         try {
-            $Stream = [System.IO.File]::Open($fileIn, 'Open', 'Read', 'Read')
+            $Stream = [System.IO.File]::Open($FileIn, 'Open', 'Read', 'Read')
             # The automatic mode (no -Extract/-ListFiles) always needs the .tgc contents, the ROMs are inside of them.
             $readTGC = [bool]($TGCAsFolder -or !($Extract -or $ListFiles))
             # The format is detected by the content, the file extension doesn't matter.
@@ -287,7 +287,7 @@ process {
             Format    = $format
             # A TGC has no disc header (no game ID or game name)
             GC_Header = if ($Image -is [GC.Disc]) { $Image.ToString() } else { '-' }
-            # SHA1   = (Get-FileHash $fileIn -Algorithm SHA1).Hash  # disabled: hashing the whole image (up to 1.4 GB) takes too long
+            # SHA1   = (Get-FileHash $FileIn -Algorithm SHA1).Hash  # disabled: hashing the whole image (up to 1.4 GB) takes too long
         } | Format-List | Out-String).Trim() | Out-Host
 
         $list = $Image.GetAllEntries() | & { process { if ($_ -is [FileEntry]) { $_ } } }
@@ -423,7 +423,7 @@ process {
             }
             else {
                 # No ROM was passed on (none found, none extracted or an error before): nothing to check, so don't wait
-                # for the update. Completing the empty input instead could make the check fail with a missing fileIn,
+                # for the update. Completing the empty input instead could make the check fail with a missing FileIn,
                 # if it hasn't bound its parameters yet.
                 $HashCheck.Instance.Stop()
             }
@@ -465,7 +465,7 @@ process {
 end {
     # Always pause (also after errors or if nothing was extracted), otherwise the console window that was opened
     # by drag & drop on the .bat closes before the messages can be read. Never in list mode: its output may be piped.
-    if (!$nopause -and !$ListFiles) { Pause }
+    if (!$NoPause -and !$ListFiles) { Pause }
     if ($fatalError) { exit 1 }
     if ($partialError) { exit 2 }
     exit 0
