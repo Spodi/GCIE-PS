@@ -40,9 +40,9 @@ param (
     # of the current PowerShell location. Files from Get-ChildItem are bound by their FullName (alias).
     [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName, Position = 0, ValueFromRemainingArguments)] [Alias('FullName')] [string[]] $fileIn,
     [Parameter(ParameterSetName = 'Default')] [switch] $nopause,
-    # Only uses the cached hash list (HMHashes.json), no matter how old it is.
+    # Only uses the last downloaded lists of supported ROMs (HMHashes.json), no matter how old they are.
     [Parameter(ParameterSetName = 'Default')] [switch] $NoUpdate,
-    # Only refreshes the cached hash list (HMHashes.json) and does nothing else.
+    # Only updates the lists of supported ROMs (HMHashes.json) and does nothing else.
     [Parameter(ParameterSetName = 'Update', Mandatory)] [switch] $UpdateHashes
 )
 
@@ -51,7 +51,7 @@ Begin {
     $RateLimitFile = Join-Path $PSScriptRoot 'GitHub_RateLimits.json'
     $HashFile = Join-Path $PSScriptRoot 'HMHashes.json'
     # Without a timeout, Invoke-WebRequest waits forever for a connection that doesn't answer. On a timeout the request
-    # counts as failed: the cached hash list is used then.
+    # counts as failed: the last downloaded lists of supported ROMs are used then.
     $WebTimeoutSec = 15
 
     # Writes UTF-8 without BOM in PowerShell 5.1 and 7. The text goes to a temp file first and is then moved over the
@@ -196,13 +196,13 @@ Begin {
         # raw.githubusercontent.com accepts tag names directly, so the commit of the tag doesn't have to be looked up.
         # "refs/tags/" makes sure the tag is used, even if a branch has the same name.
         try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/refs/tags/' + $latestTag + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
-        catch { Write-Verbose "Could not download the hashes of release $latestTag of $repo`: $($_.Exception.Message)" }
+        catch { Write-Verbose "Could not download the list of supported ROMs of release $latestTag of $repo`: $($_.Exception.Message)" }
 
         if (!$content) {
-            Write-Warning 'Could not find compatible hashes for latest release. Falling back to latest default branch.'
+            Write-Warning "Could not download the list of supported ROMs of the latest release of $repo. Falling back to the default branch."
             # "HEAD" stands for the default branch of the repository, so its name doesn't have to be requested from the API.
             try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/HEAD' + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' 'default branch' -PassThru } } }
-            catch { Write-Verbose "Could not download the hashes of the default branch of $repo`: $($_.Exception.Message)" }
+            catch { Write-Verbose "Could not download the list of supported ROMs of the default branch of $repo`: $($_.Exception.Message)" }
         }
         $ProgressPreference = $prevProg
         return $content
@@ -217,10 +217,10 @@ Begin {
             return $Data
         }
         if ($NoUpdate) {
-            Write-Warning "No cached list of compatible hashes found (`"$HashFile`"). Run once without -NoUpdate to download it."
+            Write-Warning "No downloaded lists of supported ROMs found (`"$HashFile`"). Run once without -NoUpdate to download them."
             return
         }
-        Write-Host 'Updating hashes from GitHub.'
+        Write-Host 'Updating the lists of supported ROMs from GitHub.'
         $params = @{
             owner   = 'HarbourMasters'
             rawFile = '/docs/supportedHashes.json'
@@ -240,11 +240,11 @@ Begin {
                 $script:hashUpdateFailed = $true
                 $old = @($Data.Hashes | Where-Object Game -EQ $port.Game)
                 if ($old.Count) {
-                    Write-Warning "Could not update the hashes of $($port.Game) from GitHub! Using the hashes from the last successful update."
+                    Write-Warning "Could not update the list of supported ROMs of $($port.Game) from GitHub. Using the list from the last successful update."
                     $old
                 }
                 else {
-                    Write-Warning "Could not update the hashes of $($port.Game) from GitHub!"
+                    Write-Warning "Could not update the list of supported ROMs of $($port.Game) from GitHub."
                 }
             }
         }
@@ -290,7 +290,7 @@ Process {
                     # Errors from class methods come wrapped in other exceptions: show the message of the innermost one.
                     $e = $_.Exception
                     while ($e.InnerException) { $e = $e.InnerException }
-                    Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $($e.Message)"
+                    Write-Error "Error while reading the N64 ROM `"$($File.Name)`": $($e.Message)"
                     $fileError = $true
                     # Where it happened, for bug reports
                     Write-Verbose $_.ScriptStackTrace
@@ -322,7 +322,7 @@ Process {
             $outputCount++
         }
         else {
-            Write-Error "File `"$Path`" not found!"
+            Write-Error "File `"$Path`" not found."
             $fileError = $true
         }
     }

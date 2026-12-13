@@ -66,7 +66,7 @@ enum RegionCode {
 class N64BitConverter {
     static [uint32]ReadUInt32BigEndian([byte[]]$source) {
         if ($source.count -ne 4) {
-            throw 'Source Byte Array must contain exact 4 bytes!'
+            throw 'The source byte array must contain exactly 4 bytes.'
         }
         [byte[]]$value = $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
@@ -84,7 +84,7 @@ class N64BitConverter {
 
     static [uint64]ReadUInt64BigEndian([byte[]]$source) {
         if ($source.count -ne 8) {
-            throw 'Source Byte Array must contain exact 8 bytes!'
+            throw 'The source byte array must contain exactly 8 bytes.'
         }
         [byte[]]$value = $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
@@ -200,7 +200,7 @@ class LibultraVersion {
 
     LibultraVersion([Byte[]]$value) {
         if ($value.count -ne 4) {
-            throw 'Invalid length of byte array! Must be 4 bytes long.'
+            throw 'Invalid length of the byte array: it must be 4 bytes long.'
         }
         $this.Patch = $value[0x0..0x1]
         # The version is stored as one decimal number (e.g. 20 = 2.0). Integer math, so no floating point remainders end up in the minor version.
@@ -214,7 +214,7 @@ class LibultraVersion {
 }
 
 class RomHeader {
-    [ValidateCount(0x4, 0x4)][byte[]] $PI_BSD_DOM1_Configuration_Flags # Should be 0x80371240 for official ROMs. This is NOT an indicator for endianess, but flags for the max read speed on the catridge!
+    [ValidateCount(0x4, 0x4)][byte[]] $PI_BSD_DOM1_Configuration_Flags # Should be 0x80371240 for official ROMs. This is NOT an indicator for endianness, but flags for the max read speed on the cartridge!
     [uint32] $RawClockRate # Should be 0x0000000F except for a few selected ROMs.
     # [uint32] $ClockRate # Count register rate as libultra uses it: (RawClockRate AND 0xFFFFFFF0), 0 replaced by 62500000, times 0.75. The standard RawClockRate 0x0F gives 46875000. See https://n64brew.dev/wiki/ROM_Header
     [uint32] $BootAdress
@@ -228,7 +228,7 @@ class RomHeader {
 
     RomHeader([Byte[]]$value) {
         if ($value.count -ne 0x0040) {
-            throw 'Invalid length of byte array! Must be 64 bytes long.'
+            throw 'Invalid length of the byte array: it must be 64 bytes long.'
         }
         $this.PI_BSD_DOM1_Configuration_Flags = $value[0x0000..0x0003]
         $this.RawClockRate = [N64BitConverter]::ReadUInt32BigEndian($value[0x0004..0x0007])

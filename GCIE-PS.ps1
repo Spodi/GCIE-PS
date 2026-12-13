@@ -62,7 +62,7 @@ param (
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
     # Does not pause at the end to keep the console open (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
-    # Doesn't update the list of compatible hashes from GitHub, only uses the cached one (HMHashes.json), no matter how old it is.
+    # Doesn't update the lists of supported ROMs from GitHub, only uses the last downloaded ones (HMHashes.json), no matter how old they are.
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $NoUpdate,
     # Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
     [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder,
@@ -87,8 +87,8 @@ begin {
         return $e.Message
     }
 
-    # validateHMHash.ps1 ($HashScript) runs in its own runspace while the files are extracted. It updates the list of
-    # compatible hashes first (in its begin block) and then checks every extracted ROM as soon as it is passed on, like in a
+    # validateHMHash.ps1 ($HashScript) runs in its own runspace while the files are extracted. It updates the lists of
+    # supported ROMs first (in its begin block) and then checks every extracted ROM as soon as it is passed on, like in a
     # pipeline. Its results are passed on while the extraction goes on.
     # Own runspace: validateHMHash.ps1 loads N64.psm1 itself. In Windows PowerShell 5.1 loading it again in this session (where
     # GC.psm1 and N64.psm1 are already loaded) made every call to the N64 classes fail with a NullReferenceException.
@@ -243,7 +243,7 @@ begin {
 }
 process {
     if (!(Test-Path -LiteralPath $fileIn -PathType Leaf)) {
-        Write-Error "File `"$fileIn`" not found!"
+        Write-Error "File `"$fileIn`" not found."
         $fatalError = $true
         return
     }
@@ -276,7 +276,7 @@ process {
             }
         }
         catch {
-            Write-Error "Error while reading GC Rom file: $(Get-InnerMessage $_)"
+            Write-Error "Error while reading the image: $(Get-InnerMessage $_)"
             $fatalError = $true
             return
         }
@@ -311,7 +311,7 @@ process {
             }
         }
 
-        # Updates the list of compatible hashes and checks the extracted ROMs in the background while the files are extracted.
+        # Updates the lists of supported ROMs and checks the extracted ROMs in the background while the files are extracted.
         if (!$ListFiles -and (Test-Path -LiteralPath $HashScript -PathType Leaf)) {
             $HashCheck = Start-HashCheck
         }
@@ -372,7 +372,7 @@ process {
             }
             else {
                 if (!$skipped) {
-                    Write-Host "Couldn't find any file or path matching the regular expression `"$Extract`"."
+                    Write-Host "Could not find any file or path matching the regular expression `"$Extract`"."
                 }
                 # Nothing to extract
                 $fatalError = $true
@@ -388,7 +388,7 @@ process {
                 }
             }
             if (!$found) {
-                Write-Host "Couldn't find any supported OoT, MQ or MM ROM."
+                Write-Host "Could not find any supported OoT, MQ or MM ROM."
                 $fatalError = $true
             }
         }
@@ -431,7 +431,7 @@ process {
         }
     }
 
-    # Without validateHMHash.ps1 the extracted ROMs are only hashed here (no check against the lists of compatible hashes).
+    # Without validateHMHash.ps1 the extracted ROMs are only hashed here (no check against the lists of supported ROMs).
     # Only the ROMs: with -Extract any file can be extracted. Extracted ROMs always end with .z64, because .n64 is renamed on extraction.
     if (!$HashCheck) {
         $extractedFiles | Where-Object { $_.Extension -eq '.z64' } | ForEach-Object {
@@ -440,7 +440,7 @@ process {
                 $File = $_
                 try { $header = [N64.RomHeader]::Read($File) }
                 catch {
-                    Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
+                    Write-Error "Error while reading the N64 ROM `"$($File.Name)`": $(Get-InnerMessage $_)"
                     $partialError = $true
                 }
                 # -ErrorAction Stop: Get-FileHash only writes an error (e.g. if the file is locked) and goes on otherwise

@@ -91,7 +91,7 @@ class FileAlreadyExistsException :  System.IO.IOException {
 class GCBitConverter {
     static [uint32]ReadUInt32BigEndian([byte[]]$source) {
         if ($source.count -ne 4) {
-            throw 'Source Byte Array must contain exact 4 bytes!'
+            throw 'The source byte array must contain exactly 4 bytes.'
         }
         [byte[]]$value = $source.Clone()
         if ([System.BitConverter]::IsLittleEndian) {
@@ -109,7 +109,7 @@ class GCBitConverter {
 
     static [uint32]ReadUInt24BigEndian([byte[]]$source) {
         if ($source.count -ne 3) {
-            throw 'Source Byte Array must contain exact 3 bytes!'
+            throw 'The source byte array must contain exactly 3 bytes.'
         }
         [Byte[]]$value = [byte[]]::new(1) + $source    # "+" already creates a new array, no Clone() needed
         if ([System.BitConverter]::IsLittleEndian) {
@@ -119,7 +119,7 @@ class GCBitConverter {
     }
     static [byte[]]WriteUInt24BigEndian([uint32]$source) {
         if ($source -gt 16777215) {
-            throw 'Source exceeds the maximum value of 16777215!'
+            throw 'The source exceeds the maximum value of 16777215.'
         }
         $value = [System.BitConverter]::GetBytes($source)
         if ([System.BitConverter]::IsLittleEndian) {
@@ -290,7 +290,7 @@ class DiscHeader {
 
     DiscHeader([Byte[]]$value) {
         if ($value.count -ne 0x0440) {
-            throw 'Invalid length of byte array! Must be 1088 bytes long.'
+            throw 'Invalid length of the byte array: it must be 1088 bytes long.'
         }
         $sjis = [System.Text.Encoding]::GetEncoding(932)
         $this.GameCode = [byte[]]$value[0x0000..0x0003]
@@ -353,7 +353,7 @@ class DiscHeader {
         }
         $Magic = [byte[]]@(0xc2, 0x33, 0x9f, 0x3d)
         if (($buffer[0x001c..0x001f] -join ',') -ne ($Magic -join ',')) {
-            throw "This doesn't seem to be a GameCube Disc! Or wrong endianess for some reason."
+            throw "This doesn't seem to be a GameCube disc, or its endianness is wrong."
         }
         return [DiscHeader]$buffer
     }
@@ -425,7 +425,7 @@ class TGCHeader {
             throw "Unexpected end of image while reading the TGC header at offset $FileOffset. The image may be truncated."
         }
         if (($buffer[0x0000..0x0003] -join ',') -ne ($Magic -join ',')) {
-            throw "This doesn't seem to be a TGC file! Or wrong endianess for some reason.`nIf you are sure this a valid file, this is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
+            throw "This doesn't seem to be a TGC file, or its endianness is wrong.`nIf you are sure this is a valid file, it is probably missing a TGC header.`nPlease report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues .`nDo NOT send or link the file/ROM!"
         }
         $header = [TGCHeader]$buffer
         $header.OwnOffset = $FileOffset
@@ -456,7 +456,7 @@ class FSEntryRaw {
 
     FSEntryRaw([Byte[]]$value) {
         if ($value.count -ne 12) {
-            throw 'Invalid length of byte array! Must be 12 bytes long.'
+            throw 'Invalid length of the byte array: it must be 12 bytes long.'
         }
         $this.DirectoryFlag = $value[0]
         $this.NameOffsetIntoStringTable = $value[1..3]
@@ -707,7 +707,7 @@ class FileEntry : FSEntry {
     # Opens the image itself (once) for this file.
     [System.IO.FileInfo]WriteFile([String]$fileOut, [bool]$force) {
         if (![ImageFile]::HasPath($this.ImagePath)) {
-            throw "The path of the image is unknown ('$($this.ImagePath)'). This happens if the entries were read from a stream without a file name. Use the overload that takes an open stream."
+            throw "The path of the image is unknown (`"$($this.ImagePath)`"). This happens if the entries were read from a stream without a file name. Use the overload that takes an open stream."
         }
         $Stream = [ImageFile]::Open($this.ImagePath)
         try { return $this.WriteFile($Stream, $fileOut, $force) }
@@ -724,7 +724,7 @@ class FileEntry : FSEntry {
         [ImageFile]::AssertReadable($Stream)
         # Only comparable if both sides know a real path
         if ([ImageFile]::HasPath($Stream.Name) -and [ImageFile]::HasPath($this.ImagePath) -and ([System.IO.Path]::GetFullPath($Stream.Name) -ne [System.IO.Path]::GetFullPath($this.ImagePath))) {
-            throw "The stream belongs to '$($Stream.Name)', but '$($this.FullName)' is stored in '$($this.ImagePath)'."
+            throw "The stream belongs to `"$($Stream.Name)`", but `"$($this.FullName)`" is stored in `"$($this.ImagePath)`"."
         }
 
         if (-not [System.IO.Path]::IsPathRooted($fileOut)) {
@@ -752,7 +752,7 @@ class FileEntry : FSEntry {
                 $toRead = [int][Math]::Min($buffer.Length, $remaining)
                 $n = $Stream.Read($buffer, 0, $toRead)
                 if ($n -le 0) {
-                    throw [System.IO.EndOfStreamException]::new("Unexpected end of image while reading '$($this.FullName)'. The image may be truncated.")
+                    throw [System.IO.EndOfStreamException]::new("Unexpected end of image while reading `"$($this.FullName)`". The image may be truncated.")
                 }
                 $write.Write($buffer, 0, $n)
                 $remaining -= $n
