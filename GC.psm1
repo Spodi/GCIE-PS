@@ -25,7 +25,7 @@ GameCube File System Classes v24.06.01
     SOFTWARE.
 #>
 
-# SystemID are very incomplete, so they aren't really used.
+# SystemIDs are very incomplete, so they aren't really used.
 enum SystemID {
     GameCube = 0x47 #G
     Promotional = 0x44 #D

@@ -2,21 +2,21 @@
 .DESCRIPTION
 Extracts or lists files from an uncompressed GameCube image (gcm/iso) or a standalone .tgc file. As this was originally written for Harbour Masters ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the image by name or just list its file system.
 
-The format is detected by the content of the file, the file extension doesn't matter. Compressed images (GCZ, CISO, WIA, RVZ) are not supported, convert them to ISO with Dolphin first.
+The format is detected by the content of the file. The file extension doesn't matter. Compressed images (GCZ, CISO, WIA, RVZ) are not supported. Convert them to ISO with Dolphin first.
 
 Extracted files and file lists are written to the current folder, or to the folder given with -Destination. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
 
 The automatic extraction also checks the extracted ROMs against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian). The lists are downloaded from GitHub and kept for an hour. If GitHub can't be reached, the last downloaded lists are used.
 
-Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install PowerShell 7, it already includes .NET.
+Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install PowerShell 7. It already includes .NET.
 
 > [!TIP]
-> On Windows you can also Drag & Drop your image on the included batch file instead of starting the script the usual way. This starts the automatic extraction.
+> On Windows you can also drag and drop your image onto the included batch file instead of starting the script the usual way. This starts the automatic extraction.
 
 There is also a C# port of an older version of this script by xoascf (aka Amaro). It is outdated and doesn't include the newer features and fixes: https://github.com/xoascf/GCIE
 
 Exit codes:
-- 0: no errors. Files that are skipped because they already exist are no error.
+- 0: no errors. Files that are skipped because they already exist are not an error.
 - 1: fatal error, nothing could be written (no file and no file list). This includes "nothing found to extract".
 - 2: an error occurred, but the script went on and wrote at least one file (e.g. one file could not be extracted or a ROM could not be checked).
 
@@ -56,9 +56,9 @@ param (
     [Parameter(ParameterSetName = 'List', Position = 0, Mandatory)]
     [Parameter(ParameterSetName = 'Default', Position = 0, Mandatory)]
     [string] $FileIn,
-    # Extracts all files where their full name (path + name) matches this Regular Expression. The folder structure of the image is rebuilt in the output folder (see -Destination).
+    # Extracts all files where their full name (path + name) matches this regular expression. The folder structure of the image is rebuilt in the output folder (see -Destination).
     [Parameter(ParameterSetName = 'Extract', Position = 1, Mandatory)] [string] $Extract,
-    # Lists all files in the image. "Object" sends the file infos as objects to the pipeline. "Text" and "Json" saves the infos as "FileList.txt" or "FileList.json" in the output folder (see -Destination).
+    # Lists all files in the image. "Object" sends the file information as objects to the pipeline. "Text" and "Json" save the file information as "FileList.txt" or "FileList.json" in the output folder (see -Destination).
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)] [ValidateSet('Object', 'Text', 'Json')] [string] $ListFiles,
     # Does not pause at the end to keep the console open (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $NoPause,
@@ -237,8 +237,8 @@ begin {
         'urazle_f.n64'     = 'TLoZ-OoT-MQ-GC-US.z64'    # Ocarina of Time - Master Quest US
         'zlj_f.n64'        = 'TLoZ-OoT-GC-JP.z64'       # Ocarina of Time JP
         'urazlj_f.n64'     = 'TLoZ-OoT-MQ-GC-JP.z64'    # Ocarina of Time - Master Quest JP
-        '120903_zelda.n64' = 'TLoZ-OoT-GC-CE-JP.z64'    # Ocarina of Time Collectors Edition JP
-        'zelda2e.n64'      = 'TLoZ-MM-GC-US.z64'        # Majoras Mask US
+        '120903_zelda.n64' = 'TLoZ-OoT-GC-CE-JP.z64'    # Ocarina of Time Collector's Edition JP
+        'zelda2e.n64'      = 'TLoZ-MM-GC-US.z64'        # Majora's Mask US
     }
 }
 process {
@@ -463,7 +463,7 @@ process {
 }
 end {
     # Always pause (also after errors or if nothing was extracted), otherwise the console window that was opened
-    # by drag & drop on the .bat closes before the messages can be read. Never in list mode: its output may be piped.
+    # by drag and drop onto the .bat closes before the messages can be read. Never in list mode: its output may be piped.
     if (!$NoPause -and !$ListFiles) { Pause }
     if ($fatalError) { exit 1 }
     if ($partialError) { exit 2 }

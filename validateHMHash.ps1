@@ -194,7 +194,7 @@ Begin {
             $latestTag = (Invoke-GitHubRestRequest -Uri ('https://api.github.com/repos/' + $owner + '/' + $repo + '/releases/latest') -ErrorAction Stop).tag_name
         }
         catch {
-            # A warning, not an error: a failed update is no error of the check, the old list is used then (see Get-HMHashes).
+            # A warning, not an error: a failed update is not an error of the check, the old list is used then (see Get-HMHashes).
             # GCIE-PS.ps1 counts errors of this script as errors of the check.
             Write-Warning "Could not get the latest release of $repo from GitHub: $(Get-InnerMessage $_)"
             $ProgressPreference = $prevProg
