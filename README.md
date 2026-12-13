@@ -6,7 +6,7 @@ The format is detected by the content of the file, the file extension doesn't ma
 
 Extracted files and file lists are written to the current folder, or to the folder given with -Destination. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
 
-The automatic extraction also checks the extracted ROMs against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian). The lists are downloaded from GitHub and kept for an hour. If GitHub can't be reached, the last downloaded lists are used.
+The automatic extraction also checks the extracted ROMs against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian). The lists are downloaded from GitHub and kept for an hour. If GitHub can't be reached, the last downloaded lists are used. With -NoUpdate only the last downloaded lists are used, without asking GitHub.
 
 Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install PowerShell 7, it already includes .NET.
 
@@ -43,9 +43,12 @@ Folder for the extracted files and file lists. Default: the current folder. It i
 ### -nopause
 Does not pause at the end to keep the console open (useful for automation).
 
+### -NoUpdate
+Doesn't update the lists of supported ROMs from GitHub, only uses the last downloaded ones, no matter how old they are. Without a downloaded list the ROMs are still extracted, but not matched to a port.
+
 ## SYNTAX
 ```
-.\GCIE-PS.ps1 [-fileIn] <String> [-nopause] [-Force] [-Destination <String>]
+.\GCIE-PS.ps1 [-fileIn] <String> [-nopause] [-NoUpdate] [-Force] [-Destination <String>]
 .\GCIE-PS.ps1 [-fileIn] <String> [-ListFiles] <String> [-TGCAsFolder] [-Force] [-Destination <String>]
-.\GCIE-PS.ps1 [-fileIn] <String> [-Extract] <String> [-nopause] [-TGCAsFolder] [-Force] [-Destination <String>]
+.\GCIE-PS.ps1 [-fileIn] <String> [-Extract] <String> [-nopause] [-NoUpdate] [-TGCAsFolder] [-Force] [-Destination <String>]
 ```

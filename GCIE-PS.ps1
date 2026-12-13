@@ -62,6 +62,8 @@ param (
     [Parameter(ParameterSetName = 'List', Position = 1, Mandatory)][ValidateSet('Object', 'Text', 'Json')] [string]$ListFiles,
     # Does not pause at the end to keep the console open (useful for automation).
     [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $nopause,
+    # Doesn't update the list of compatible hashes from GitHub, only uses the cached one (HMHashes.json), no matter how old it is.
+    [Parameter(ParameterSetName = 'Default')] [Parameter(ParameterSetName = 'Extract')] [switch] $NoUpdate,
     # Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
     [Parameter(ParameterSetName = 'Extract')] [Parameter(ParameterSetName = 'List')] [switch] $TGCAsFolder,
     # Overwrites existing files instead of skipping them.
@@ -95,6 +97,7 @@ begin {
         $instance = [powershell]::Create()
         [void]$instance.AddCommand($HashScript).AddParameter('nopause')
         if ($VerbosePreference -ne 'SilentlyContinue') { [void]$instance.AddParameter('Verbose') }
+        if ($NoUpdate) { [void]$instance.AddParameter('NoUpdate') }
         # The input stays open: the paths of the extracted ROMs are added one by one (see Add-ExtractedFile)
         $inputData = [System.Management.Automation.PSDataCollection[psobject]]::new()
         $output = [System.Management.Automation.PSDataCollection[psobject]]::new()
