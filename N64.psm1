@@ -217,7 +217,7 @@ class RomHeader {
     [ValidateCount(0x4, 0x4)][byte[]] $PI_BSD_DOM1_Configuration_Flags # Should be 0x80371240 for official ROMs. This is NOT an indicator for endianness, but flags for the max read speed on the cartridge!
     [uint32] $RawClockRate # Should be 0x0000000F except for a few selected ROMs.
     # [uint32] $ClockRate # Count register rate as libultra uses it: (RawClockRate AND 0xFFFFFFF0), 0 replaced by 62500000, times 0.75. The standard RawClockRate 0x0F gives 46875000. See https://n64brew.dev/wiki/ROM_Header
-    [uint32] $BootAdress
+    [uint32] $BootAddress
     [LibultraVersion] $LibultraVersion
     [uint64] $CheckCode
     [ValidateCount(0x8, 0x8)][byte[]] $Unknown1
@@ -232,7 +232,7 @@ class RomHeader {
         }
         $this.PI_BSD_DOM1_Configuration_Flags = $value[0x0000..0x0003]
         $this.RawClockRate = [N64BitConverter]::ReadUInt32BigEndian($value[0x0004..0x0007])
-        $this.BootAdress = [N64BitConverter]::ReadUInt32BigEndian($value[0x0008..0x000b])
+        $this.BootAddress = [N64BitConverter]::ReadUInt32BigEndian($value[0x0008..0x000b])
         $this.LibultraVersion = [byte[]]$value[0x000c..0x000f]
         $this.CheckCode = [N64BitConverter]::ReadUInt64BigEndian($value[0x0010..0x0017])
         $this.Unknown1 = $value[0x0018..0x001f]
