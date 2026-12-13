@@ -40,9 +40,9 @@ param (
     # of the current PowerShell location. Files from Get-ChildItem are bound by their FullName (alias).
     [Parameter(ParameterSetName = 'Default', Mandatory, ValueFromPipeline, ValueFromPipelineByPropertyName, Position = 0, ValueFromRemainingArguments)] [Alias('FullName')] [string[]] $fileIn,
     [Parameter(ParameterSetName = 'Default')] [switch] $nopause,
-    # Only uses the cached hash list (HMHashes.json), no matter how old it is. GCIE-PS.ps1 uses this after it updated the list in the background.
+    # Only uses the cached hash list (HMHashes.json), no matter how old it is.
     [Parameter(ParameterSetName = 'Default')] [switch] $NoUpdate,
-    # Only refreshes the cached hash list (HMHashes.json) and does nothing else. GCIE-PS.ps1 uses this to do it in the background.
+    # Only refreshes the cached hash list (HMHashes.json) and does nothing else.
     [Parameter(ParameterSetName = 'Update', Mandatory)] [switch] $UpdateHashes
 )
 
@@ -183,7 +183,9 @@ Begin {
             $latestTag = (Invoke-GitHubRestRequest -Uri ('https://api.github.com/repos/' + $owner + '/' + $repo + '/releases/latest') -ErrorAction Stop).tag_name
         }
         catch {
-            Write-Error $_
+            # A warning, not an error: a failed update is no error of the check, the old list is used then (see Get-HMHashes).
+            # GCIE-PS.ps1 counts errors of this script as errors of the check.
+            Write-Warning "Could not get the latest release of $repo from GitHub: $($_.Exception.Message)"
             $ProgressPreference = $prevProg
             return
         }

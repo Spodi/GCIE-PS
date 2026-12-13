@@ -85,34 +85,57 @@ begin {
         return $e.Message
     }
 
-    # validateHMHash.ps1 ($HashScript) always runs in its own runspace: for the hash update and for the check of the ROMs.
-    # It loads N64.psm1 itself. In Windows PowerShell 5.1 loading it again in this session (where GC.psm1 and N64.psm1 are
-    # already loaded) made every call to the N64 classes fail with a NullReferenceException. A new runspace has no modules loaded.
+    # validateHMHash.ps1 ($HashScript) runs in its own runspace while the files are extracted. It updates the list of
+    # compatible hashes first (in its begin block) and then checks every extracted ROM as soon as it is passed on, like in a
+    # pipeline. Its results are passed on while the extraction goes on.
+    # Own runspace: validateHMHash.ps1 loads N64.psm1 itself. In Windows PowerShell 5.1 loading it again in this session (where
+    # GC.psm1 and N64.psm1 are already loaded) made every call to the N64 classes fail with a NullReferenceException.
     # A new runspace starts in the working directory of the process, not in the current PowerShell location: only pass absolute paths.
-    function New-HashScriptRunspace {
-        param([hashtable]$Parameters)
+    function Start-HashCheck {
         $instance = [powershell]::Create()
-        [void]$instance.AddCommand($HashScript).AddParameters($Parameters)
+        [void]$instance.AddCommand($HashScript).AddParameter('nopause')
         if ($VerbosePreference -ne 'SilentlyContinue') { [void]$instance.AddParameter('Verbose') }
-        return $instance
+        # The input stays open: the paths of the extracted ROMs are added one by one (see Add-ExtractedFile)
+        $inputData = [System.Management.Automation.PSDataCollection[psobject]]::new()
+        $output = [System.Management.Automation.PSDataCollection[psobject]]::new()
+        return [PSCustomObject]@{
+            Instance = $instance
+            Input    = $inputData
+            Output   = $output
+            Handle   = $instance.BeginInvoke($inputData, $output)
+            Next     = @{ Output = 0; Verbose = 0; Warning = 0; Error = 0 }    # how much of each stream was passed on already
+        }
     }
 
-    # Shows the messages of the runspace (they stay in its streams otherwise) and closes it.
-    # -ErrorsAsWarnings: for the hash update, its errors don't change the exit code (the check still works with the old list).
-    function Close-HashScriptRunspace {
-        param([powershell]$Instance, [switch]$ErrorsAsWarnings)
-        foreach ($record in $Instance.Streams.Verbose) { Write-Verbose $record.Message }
-        foreach ($record in $Instance.Streams.Warning) { Write-Warning $record.Message }
-        foreach ($record in $Instance.Streams.Error) {
-            if ($ErrorsAsWarnings) {
-                Write-Warning "Hash update: $($record.Exception.Message)"
-            }
-            else {
-                Write-Error -ErrorRecord $record
+    # Passes on the results, warnings and errors of the check that arrived so far. -Wait: waits until the check is done.
+    function Receive-HashCheck {
+        param($Check, [switch]$Wait)
+        $streams = $Check.Instance.Streams
+        $next = $Check.Next
+        do {
+            # Checked before passing on: whatever arrives after this is picked up by the next round
+            $done = $Check.Handle.IsCompleted
+            while ($next.Output -lt $Check.Output.Count) { $Check.Output[$next.Output]; $next.Output++ }
+            while ($next.Verbose -lt $streams.Verbose.Count) { Write-Verbose $streams.Verbose[$next.Verbose].Message; $next.Verbose++ }
+            while ($next.Warning -lt $streams.Warning.Count) { Write-Warning $streams.Warning[$next.Warning].Message; $next.Warning++ }
+            while ($next.Error -lt $streams.Error.Count) {
+                Write-Error -ErrorRecord $streams.Error[$next.Error]
+                $next.Error++
                 $script:partialError = $true
             }
+            if ($Wait -and !$done) { [void]$Check.Handle.AsyncWaitHandle.WaitOne(50) }
+        } while ($Wait -and !$done)
+    }
+
+    # Remembers an extracted file. ROMs (.z64, as .n64 is renamed on extraction) are passed on to the check right away.
+    function Add-ExtractedFile {
+        param([System.IO.FileInfo]$File)
+        if (!$File) { return }
+        $extractedFiles.Add($File)
+        if ($HashCheck) {
+            if ($File.Extension -eq '.z64') { $HashCheck.Input.Add($File.FullName) }
+            Receive-HashCheck $HashCheck
         }
-        $Instance.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
     }
 
     # Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension .n64 changed to .z64.
@@ -227,10 +250,9 @@ process {
     $HashScript = Join-Path $PSScriptRoot 'validateHMHash.ps1'
 
     $Stream = $null
-    $RSHashes = $null
-    $RSHashesHandle = $null
+    $HashCheck = $null
     $extractedFiles = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
-    $completed = $false    # set at the end of the try block, tells the finally block whether to wait for the hash update
+    $completed = $false    # set at the end of the try block, tells the finally block whether to wait for the check
 
     try {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
@@ -283,10 +305,9 @@ process {
             }
         }
 
-        # Updates the list of compatible hashes in the background while the files are extracted.
+        # Updates the list of compatible hashes and checks the extracted ROMs in the background while the files are extracted.
         if (!$ListFiles -and (Test-Path -LiteralPath $HashScript -PathType Leaf)) {
-            $RSHashes = New-HashScriptRunspace @{ UpdateHashes = $true }
-            $RSHashesHandle = $RSHashes.BeginInvoke()
+            $HashCheck = Start-HashCheck
         }
 
         if ($ListFiles) {
@@ -339,8 +360,7 @@ process {
             }
             if ($selected) {
                 foreach ($entry in $selected) {
-                    $file = Export-Entry $entry (Get-OutputRelativePath $entry) $OutDir $Stream
-                    if ($file) { $extractedFiles.Add($file) }
+                    Add-ExtractedFile (Export-Entry $entry (Get-OutputRelativePath $entry) $OutDir $Stream)
                 }
             }
             else {
@@ -357,8 +377,7 @@ process {
             foreach ($entry in $list) {
                 if ($knownRoms.ContainsKey($entry.Name)) {
                     $found = $true
-                    $file = Export-Entry $entry $knownRoms[$entry.Name] $OutDir $Stream
-                    if ($file) { $extractedFiles.Add($file) }
+                    Add-ExtractedFile (Export-Entry $entry $knownRoms[$entry.Name] $OutDir $Stream)
                 }
             }
             if (!$found) {
@@ -383,59 +402,55 @@ process {
     finally {
         # Done with the image (also after an error).
         if ($Stream) { $Stream.Dispose() }
-        if ($RSHashes) {
-            if ($completed) {
-                # Wait for the hash update, the validation below needs the updated list.
-                try { [void]$RSHashes.EndInvoke($RSHashesHandle) }
-                catch { Write-Warning "Could not update the list of compatible hashes: $(Get-InnerMessage $_)" }
+        if ($HashCheck) {
+            if ($completed -or $extractedFiles.Count) {
+                # No more files follow: the check finishes the remaining ROMs and ends. Its last results are passed on.
+                $HashCheck.Input.Complete()
+                try {
+                    Receive-HashCheck $HashCheck -Wait
+                    [void]$HashCheck.Instance.EndInvoke($HashCheck.Handle)
+                }
+                catch {
+                    Write-Error "Error while checking the ROMs: $(Get-InnerMessage $_)"
+                    $partialError = $true
+                }
             }
             else {
-                # Something went wrong above: no validation follows, so don't wait for the update.
-                $RSHashes.Stop()
+                # Something went wrong before anything was extracted: nothing to check, so don't wait for the update.
+                $HashCheck.Instance.Stop()
             }
-            Close-HashScriptRunspace $RSHashes -ErrorsAsWarnings
+            $HashCheck.Instance.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
         }
     }
 
-    # Only the ROMs are checked: with -Extract any file can be extracted, but only ROMs can be in the hash lists.
-    # Extracted ROMs always end with .z64, because .n64 is renamed on extraction (see Get-OutputRelativePath).
-    $extractedRoms = @($extractedFiles) # $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
-    if ($extractedRoms.Count) {
-        if (Test-Path -LiteralPath $HashScript -PathType Leaf) {
-            $RSValidate = New-HashScriptRunspace @{ fileIn = [string[]]$extractedRoms.FullName; nopause = $true; NoUpdate = $true }
-            try { $RSValidate.Invoke() | Write-Output }
-            catch {
-                Write-Error "Error while checking the ROMs: $(Get-InnerMessage $_)"
-                $partialError = $true
-            }
-            finally { Close-HashScriptRunspace $RSValidate }
-        }
-        else {
-            $extractedRoms | ForEach-Object {
-                if (Test-Path -LiteralPath $_ -PathType Leaf) {
-                    $header = $null
-                    $File = [System.IO.FileInfo] $_
-                    try { $header = [N64.RomHeader]::Read($File) }
-                    catch {
-                        Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
-                        $partialError = $true
-                    }
-                    # -ErrorAction Stop: Get-FileHash only writes an error (e.g. if the file is locked) and goes on otherwise
-                    $sha1 = $null
-                    try { $sha1 = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1 -ErrorAction Stop).Hash }
-                    catch {
-                        Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $(Get-InnerMessage $_)"
-                        $partialError = $true
-                    }
-                    ([PSCustomObject]@{
-                        Name       = $File.Name
-                        Path       = $File.Directory
-                        SHA1       = $sha1
-                        N64_Header = $header
-                        HM_Game    = $null
-                        HM_Type    = $null
-                    }) | Write-Output
+    # Without validateHMHash.ps1 the extracted ROMs are only hashed here (no check against the lists of compatible hashes).
+    # Only the ROMs: with -Extract any file can be extracted. Extracted ROMs always end with .z64, because .n64 is renamed on extraction.
+    $extractedRoms = @($extractedFiles | Where-Object { $_.Extension -eq '.z64' })
+    if ($extractedRoms.Count -and !$HashCheck) {
+        $extractedRoms | ForEach-Object {
+            if (Test-Path -LiteralPath $_ -PathType Leaf) {
+                $header = $null
+                $File = [System.IO.FileInfo] $_
+                try { $header = [N64.RomHeader]::Read($File) }
+                catch {
+                    Write-Error "Error while reading N64 Rom file `"$($File.Name)`": $(Get-InnerMessage $_)"
+                    $partialError = $true
                 }
+                # -ErrorAction Stop: Get-FileHash only writes an error (e.g. if the file is locked) and goes on otherwise
+                $sha1 = $null
+                try { $sha1 = (Get-FileHash -LiteralPath $File.FullName -Algorithm SHA1 -ErrorAction Stop).Hash }
+                catch {
+                    Write-Error "Could not compute the SHA1 of `"$($File.Name)`": $(Get-InnerMessage $_)"
+                    $partialError = $true
+                }
+                ([PSCustomObject]@{
+                    Name       = $File.Name
+                    Path       = $File.Directory
+                    SHA1       = $sha1
+                    N64_Header = $header
+                    HM_Game    = $null
+                    HM_Type    = $null
+                }) | Write-Output
             }
         }
     }
