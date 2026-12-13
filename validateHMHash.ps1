@@ -82,7 +82,7 @@ Begin {
     function Invoke-GitHubRestRequest {
         [CmdletBinding()]
         param(
-            [Parameter(Mandatory, ValueFromPipeline)] [string] $Uri
+            [Parameter(Mandatory)] [string] $Uri
         )
         class GitHub_RateLimits {
             [int]$remaining = 60
@@ -196,13 +196,13 @@ Begin {
         # raw.githubusercontent.com accepts tag names directly, so the commit of the tag doesn't have to be looked up.
         # "refs/tags/" makes sure the tag is used, even if a branch has the same name.
         try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/refs/tags/' + $latestTag + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' $latestTag -PassThru } } }
-        catch { }
+        catch { Write-Verbose "Could not download the hashes of release $latestTag of $repo`: $($_.Exception.Message)" }
 
         if (!$content) {
             Write-Warning 'Could not find compatible hashes for latest release. Falling back to latest default branch.'
             # "HEAD" stands for the default branch of the repository, so its name doesn't have to be requested from the API.
             try { $content = ((Invoke-WebRequest -UseBasicParsing -TimeoutSec $WebTimeoutSec -Uri ('https://raw.githubusercontent.com/' + $owner + '/' + $repo + '/HEAD' + $rawFile)).Content | ConvertFrom-Json) | & { Process { Add-Member -InputObject $_ 'Version' 'default branch' -PassThru } } }
-            catch { }
+            catch { Write-Verbose "Could not download the hashes of the default branch of $repo`: $($_.Exception.Message)" }
         }
         $ProgressPreference = $prevProg
         return $content
