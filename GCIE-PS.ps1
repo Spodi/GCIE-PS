@@ -104,6 +104,7 @@ begin {
             Output   = $output
             Handle   = $instance.BeginInvoke($inputData, $output)
             Next     = @{ Output = 0; Verbose = 0; Warning = 0; Error = 0 }    # how much of each stream was passed on already
+            Queued   = 0    # number of ROMs passed on to the check
         }
     }
 
@@ -133,7 +134,10 @@ begin {
         if (!$File) { return }
         $extractedFiles.Add($File)
         if ($HashCheck) {
-            if ($File.Extension -eq '.z64') { $HashCheck.Input.Add($File.FullName) }
+            if ($File.Extension -eq '.z64') {
+                $HashCheck.Input.Add($File.FullName)
+                $HashCheck.Queued++
+            }
             Receive-HashCheck $HashCheck
         }
     }
@@ -252,7 +256,6 @@ process {
     $Stream = $null
     $HashCheck = $null
     $extractedFiles = [System.Collections.Generic.List[System.IO.FileInfo]]::new()
-    $completed = $false    # set at the end of the try block, tells the finally block whether to wait for the check
 
     try {
         # The image is opened only once. The stream is handed to everything that needs it and closed at the end.
@@ -391,7 +394,6 @@ process {
         if ($partialError -and $extractedFiles.Count -eq 0) {
             $fatalError = $true
         }
-        $completed = $true
     }
     catch {
         # Unexpected error (the expected ones are handled above). Reported like the others, so the end block still runs
@@ -404,7 +406,7 @@ process {
         # Done with the image (also after an error).
         if ($Stream) { $Stream.Dispose() }
         if ($HashCheck) {
-            if ($completed -or $extractedFiles.Count) {
+            if ($HashCheck.Queued) {
                 # No more files follow: the check finishes the remaining ROMs and ends. Its last results are passed on.
                 $HashCheck.Input.Complete()
                 try {
@@ -417,7 +419,9 @@ process {
                 }
             }
             else {
-                # Something went wrong before anything was extracted: nothing to check, so don't wait for the update.
+                # No ROM was passed on (none found, none extracted or an error before): nothing to check, so don't wait
+                # for the update. Completing the empty input instead could make the check fail with a missing fileIn,
+                # if it hasn't bound its parameters yet.
                 $HashCheck.Instance.Stop()
             }
             $HashCheck.Instance.Dispose()    # also closes its runspace (created by [powershell]::Create(), so it owns it)
