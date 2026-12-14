@@ -1,0 +1,78 @@
+# Builds the C# version of GCIE for all platforms (build.ps1) and tests the archives on Windows, Linux and macOS
+# (tests/Test-Build.ps1). The archives are kept as artifact "GCIE" of the run.
+name: Build
+
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'build.ps1'
+      - '.github/workflows/build.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  build:
+    # Linux: here the archives for Linux and macOS get their executable flags (see build.ps1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build
+        shell: pwsh
+        run: ./build.ps1
+      - uses: actions/upload-artifact@v5
+        with:
+          name: GCIE
+          path: dist/
+          if-no-files-found: error
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            archive: win.zip
+          - os: ubuntu-latest
+            archive: linux-x64.tar.gz
+          - os: ubuntu-24.04-arm
+            archive: linux-arm64.tar.gz
+          - os: macos-latest
+            archive: osx-arm64.tar.gz
+          - os: ubuntu-latest
+            archive: portable-net10.tar.gz
+          # GCIE.Core.dll: on Windows in Windows PowerShell 5.1 and PowerShell 7, on Linux in PowerShell 7
+          - os: windows-latest
+            archive: PowerShell.zip
+          - os: ubuntu-latest
+            archive: PowerShell.zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+      # The portable archive needs an installed .NET runtime
+      - uses: actions/setup-dotnet@v5
+        if: contains(matrix.archive, 'portable')
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v5
+        with:
+          name: GCIE
+          path: dist
+      - name: Test ${{ matrix.archive }}
+        shell: pwsh
+        run: ./tests/Test-Build.ps1 -Archive (Get-Item dist/GCIE-*-${{ matrix.archive }}).FullName -Online

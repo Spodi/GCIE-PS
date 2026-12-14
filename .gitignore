@@ -407,3 +407,6 @@ GitHub_RateLimits.json
 FileList.before.json
 FileList.json
 *.part
+
+# Output of build.ps1
+/dist/
