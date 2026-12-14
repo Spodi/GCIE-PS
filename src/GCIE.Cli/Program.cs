@@ -1,0 +1,833 @@
+using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using GC;
+
+namespace GCIE.Cli
+{
+    /// <summary>
+    /// GameCube Image Extractor. Port of GCIE-PS.ps1 and validateHMHash.ps1, see README.md for the parameters and exit codes.
+    /// </summary>
+    internal static class Program
+    {
+        private const string Usage =
+@"GameCube Image Extractor
+
+Extracts or lists files from uncompressed GameCube images (gcm/iso) and standalone .tgc files,
+and verifies N64 ROMs against the lists of supported ROMs of the Harbour Masters ports.
+Each file is handled by its content: from images the supported OoT, MQ and MM ROMs are extracted
+and verified, N64 ROMs are verified. Without files the paths are read from stdin, one per line.
+
+Usage:
+  GCIE [-FileIn] <file> [<file> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
+  GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-TGCAsFolder] [-Force] [-Destination <folder>]
+  GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFolder] [-Force] [-Destination <folder>] [-Verbose]
+  GCIE -UpdateHashes [-Verbose]
+
+Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at least one file was processed.";
+
+        // File names (inside the image) of the ROMs that are extracted by default -> name of the extracted file.
+        // Names ignore case, like the hashtable keys in the PowerShell version.
+        private static readonly Dictionary<string, string> KnownRoms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "zlp_f.n64", "TLoZ-OoT-GC-EU.z64" },           // Ocarina of Time EU
+            { "urazlp_f.n64", "TLoZ-OoT-MQ-GC-EU.z64" },     // Ocarina of Time - Master Quest EU
+            { "zle_f.n64", "TLoZ-OoT-GC-US.z64" },           // Ocarina of Time US
+            { "urazle_f.n64", "TLoZ-OoT-MQ-GC-US.z64" },     // Ocarina of Time - Master Quest US
+            { "zlj_f.n64", "TLoZ-OoT-GC-JP.z64" },           // Ocarina of Time JP
+            { "urazlj_f.n64", "TLoZ-OoT-MQ-GC-JP.z64" },     // Ocarina of Time - Master Quest JP
+            { "120903_zelda.n64", "TLoZ-OoT-GC-CE-JP.z64" }, // Ocarina of Time Collector's Edition JP
+            { "zelda2e.n64", "TLoZ-MM-GC-US.z64" },          // Majora's Mask US
+        };
+
+        // Without a known first-bytes pattern a file still counts as N64 ROM if it has one of these extensions
+        private static readonly string[] RomExtensions = { ".z64", ".v64", ".n64" };
+
+        private static readonly ConsoleLog Log = new ConsoleLog();
+
+        private static List<string> files;
+        private static string extract;
+        private static string listFiles;
+        private static bool noPause;
+        private static bool noUpdate;
+        private static bool updateHashes;
+        private static bool tgcAsFolder;
+        private static bool force;
+        private static bool jsonLines;
+        private static string destination;
+
+        // State of the image that is processed at the moment
+        private static bool imageError;
+        private static bool imageWritten;
+
+        // Files that are in the way of a folder (see ExportEntry). Each one is only reported once.
+        private static readonly HashSet<string> BlockingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static HashCheck hashCheck;
+
+        private static int Main(string[] args)
+        {
+            ConsoleUtil.RegisterEncodings();
+            if (!ParseArguments(args, out bool readStdin))
+            {
+                return 1;
+            }
+            Log.InfoToStdErr = listFiles == "JsonLines" || jsonLines;
+
+            int exitCode;
+            try
+            {
+                if (readStdin)
+                {
+                    files = ConsoleUtil.ReadInputPaths();
+                    if (files.Count == 0)
+                    {
+                        Log.Error("No files given: the standard input contains no paths.");
+                        return 1;
+                    }
+                    if ((extract != null || listFiles != null) && files.Count > 1)
+                    {
+                        Log.Error("-Extract and -ListFiles only accept a single file.");
+                        return 1;
+                    }
+                }
+                exitCode = updateHashes ? UpdateHashes() : ProcessFiles();
+            }
+            catch (Exception e)
+            {
+                // Unexpected error (the expected ones are handled where they happen). Reported like the others, so the
+                // pause still works instead of the program crashing.
+                Log.Error("Unexpected error: " + Errors.GetInnerMessage(e));
+                Log.Verbose(e.ToString());
+                exitCode = 1;
+            }
+            // Always pause (also after errors), otherwise the console window that was opened by drag and drop closes
+            // before the messages can be read. Never in list mode (its output may be piped), and only if there is a console
+            // to answer (not if the paths came from stdin).
+            if (!noPause && listFiles == null && !updateHashes)
+            {
+                ConsoleUtil.Pause();
+            }
+            return exitCode;
+        }
+
+        private static bool ParseArguments(string[] args, out bool readStdin)
+        {
+            readStdin = false;
+            ArgParser parser = new ArgParser()
+                .Add("FileIn", ParamKind.List)
+                .Add("Extract", ParamKind.Value)
+                .Add("ListFiles", ParamKind.Value, "Text", "Json", "JsonLines")
+                .Add("NoPause", ParamKind.Switch)
+                .Add("NoUpdate", ParamKind.Switch)
+                .Add("UpdateHashes", ParamKind.Switch)
+                .Add("TGCAsFolder", ParamKind.Switch)
+                .Add("Force", ParamKind.Switch)
+                .Add("Destination", ParamKind.Value)
+                .Add("JsonLines", ParamKind.Switch)
+                .Add("Verbose", ParamKind.Switch)
+                .Add("Help", ParamKind.Switch)
+                .Positional("FileIn");
+            try
+            {
+                if (args.Length == 1 && (args[0] == "-?" || args[0] == "/?"))
+                {
+                    args = new[] { "-Help" };
+                }
+                parser.Parse(args);
+                if (parser.Has("Help"))
+                {
+                    Console.WriteLine(Usage);
+                    return false;
+                }
+                files = parser.GetList("FileIn").ToList();
+                extract = parser.Get("Extract");
+                listFiles = parser.Get("ListFiles");
+                noPause = parser.Has("NoPause");
+                noUpdate = parser.Has("NoUpdate");
+                updateHashes = parser.Has("UpdateHashes");
+                tgcAsFolder = parser.Has("TGCAsFolder");
+                force = parser.Has("Force");
+                jsonLines = parser.Has("JsonLines");
+                destination = parser.Get("Destination");
+                Log.ShowVerbose = parser.Has("Verbose");
+
+                // The parameter sets
+                if (updateHashes)
+                {
+                    if (args.Any(a => !string.Equals(a.TrimStart('-', '/'), "Verbose", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(a.TrimStart('-', '/'), "UpdateHashes", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        throw new ArgumentException("-UpdateHashes can't be used with other parameters (except -Verbose).");
+                    }
+                    return true;
+                }
+                if (extract != null && listFiles != null)
+                {
+                    throw new ArgumentException("-Extract and -ListFiles can't be used together.");
+                }
+                if (listFiles != null && (noPause || noUpdate || jsonLines))
+                {
+                    throw new ArgumentException("-NoPause, -NoUpdate and -JsonLines can't be used with -ListFiles.");
+                }
+                if (tgcAsFolder && extract == null && listFiles == null)
+                {
+                    throw new ArgumentException("-TGCAsFolder can only be used with -Extract or -ListFiles.");
+                }
+                if ((extract != null || listFiles != null) && files.Count > 1)
+                {
+                    throw new ArgumentException("-Extract and -ListFiles only accept a single file.");
+                }
+                if (files.Count == 0)
+                {
+                    if (Console.IsInputRedirected)
+                    {
+                        // The paths come from stdin (e.g. "dir /b /s *.z64 | GCIE"), read in Main
+                        readStdin = true;
+                        return true;
+                    }
+                    if (args.Length > 0)
+                    {
+                        throw new ArgumentException("Missing the file to read (-FileIn).");
+                    }
+                    // Started without anything (e.g. by double click): ask for the file, like PowerShell does for a mandatory parameter
+                    Console.WriteLine(Usage);
+                    Console.WriteLine();
+                    Console.Write("FileIn: ");
+                    string answer = (Console.ReadLine() ?? "").Trim().Trim('"');
+                    if (answer.Length == 0)
+                    {
+                        throw new ArgumentException("Missing the file to read (-FileIn).");
+                    }
+                    files.Add(answer);
+                }
+                return true;
+            }
+            catch (ArgumentException e)
+            {
+                Log.Error(e.Message);
+                Console.Error.WriteLine();
+                Console.Error.WriteLine(Usage);
+                return false;
+            }
+        }
+
+        /// <summary>-UpdateHashes: only updates the lists of supported ROMs (exit codes like validateHMHash.ps1 -UpdateHashes).</summary>
+        private static int UpdateHashes()
+        {
+            HMHashList hashes = new HMHashList(ConsoleUtil.ProgramDirectory, Log);
+            if (!hashes.Load(false))
+            {
+                return 1;
+            }
+            return hashes.UpdateFailed ? 2 : 0;
+        }
+
+        /// <summary>Handles every file by its content. Returns the exit code.</summary>
+        private static int ProcessFiles()
+        {
+            int succeeded = 0;
+            int failed = 0;
+            bool anyError = false;
+            List<string> romInputs = new List<string>();
+
+            foreach (string file in files)
+            {
+                imageError = false;
+                imageWritten = false;
+                bool isRom;
+                bool ok = ProcessFile(file, out isRom);
+                if (isRom)
+                {
+                    // Checked in the background, the result is counted when the check is done
+                    romInputs.Add(file);
+                    continue;
+                }
+                if (!ok || imageError)
+                {
+                    anyError = true;
+                }
+                if (ok && (!imageError || imageWritten))
+                {
+                    succeeded++;
+                }
+                else
+                {
+                    failed++;
+                }
+                hashCheck?.Receive();
+            }
+
+            if (hashCheck != null)
+            {
+                HashCheckSummary summary = hashCheck.Finish();
+                succeeded += summary.InputsChecked;
+                failed += romInputs.Count - summary.InputsChecked;
+                anyError |= summary.Errors > 0;
+            }
+
+            if (succeeded == 0)
+            {
+                return 1;
+            }
+            return anyError || failed > 0 ? 2 : 0;
+        }
+
+        /// <summary>
+        /// Handles one file: GameCube image or TGC -> extract or list, N64 ROM -> verify (queued). Returns false if the
+        /// file could not be handled at all. Errors while extracting set imageError instead.
+        /// </summary>
+        private static bool ProcessFile(string path, out bool isRom)
+        {
+            isRom = false;
+            if (!File.Exists(path))
+            {
+                Log.Error("File \"" + path + "\" not found.");
+                return false;
+            }
+            string fullPath = Path.GetFullPath(path);
+
+            ImageFormat format;
+            N64.RomByteOrder romOrder;
+            try
+            {
+                using (FileStream stream = StreamUtil.OpenRead(fullPath))
+                {
+                    // The format is detected by the content, the file extension doesn't matter (except for ROMs, see below).
+                    format = ImageFile.GetFormat(stream);
+                    romOrder = N64.RomHeader.GetByteOrder(stream);
+                }
+            }
+            catch (Exception e)
+            {
+                Log.Error("Could not read \"" + path + "\": " + Errors.GetInnerMessage(e));
+                return false;
+            }
+
+            if (format == ImageFormat.GCM || format == ImageFormat.TGC)
+            {
+                ProcessImage(fullPath, format);
+                return true;
+            }
+            if (format != ImageFormat.Unknown)
+            {
+                Log.Error("\"" + Path.GetFileName(fullPath) + "\": " + format + " images are not supported. Please convert the image to ISO with Dolphin first.");
+                return false;
+            }
+            bool romByName = RomExtensions.Any(e => string.Equals(Path.GetExtension(fullPath), e, StringComparison.OrdinalIgnoreCase));
+            if (romOrder != N64.RomByteOrder.Unknown || romByName)
+            {
+                if (extract != null || listFiles != null)
+                {
+                    Log.Error("\"" + Path.GetFileName(fullPath) + "\" is an N64 ROM, not a GameCube image. -Extract and -ListFiles only work with images.");
+                    return false;
+                }
+                isRom = true;
+                GetHashCheck().Add(fullPath, true);
+                return true;
+            }
+            Log.Error("\"" + Path.GetFileName(fullPath) + "\" is neither a GameCube disc image (iso / gcm), nor a TGC file, nor an N64 ROM.");
+            return false;
+        }
+
+        private static HashCheck GetHashCheck()
+        {
+            if (hashCheck == null)
+            {
+                hashCheck = new HashCheck(noUpdate, Log, jsonLines);
+            }
+            return hashCheck;
+        }
+
+        private static void ProcessImage(string fileIn, ImageFormat format)
+        {
+            FileInfo fileInfo = new FileInfo(fileIn);
+            string outDir = Path.GetFullPath(string.IsNullOrEmpty(destination) ? "." : destination);
+
+            // The image is opened only once. The stream is handed to everything that needs it and closed at the end.
+            using (FileStream stream = StreamUtil.OpenRead(fileIn))
+            {
+                FSEntry[] allEntries;
+                string gcHeader;
+                try
+                {
+                    // The automatic mode (no -Extract/-ListFiles) always needs the .tgc contents, the ROMs are inside of them.
+                    bool readTGC = tgcAsFolder || (extract == null && listFiles == null);
+                    if (format == ImageFormat.GCM)
+                    {
+                        Disc disc = new Disc(stream, readTGC);
+                        allEntries = disc.GetAllEntries();
+                        gcHeader = disc.ToString();
+                    }
+                    else
+                    {
+                        TGC tgc = new TGC(stream, readTGC);
+                        allEntries = tgc.GetAllEntries();
+                        gcHeader = "-"; // A TGC has no disc header (no game ID or game name)
+                    }
+                }
+                catch (Exception e)
+                {
+                    Log.Error("Error while reading the image \"" + fileInfo.Name + "\": " + Errors.GetInnerMessage(e));
+                    imageError = true;
+                    return;
+                }
+
+                Log.Info("------ Input: ------", ConsoleColor.Cyan);
+                Log.Info(ConsoleUtil.FormatList(new[]
+                {
+                    new KeyValuePair<string, string>("Name", fileInfo.Name),
+                    new KeyValuePair<string, string>("Path", fileInfo.DirectoryName),
+                    new KeyValuePair<string, string>("Format", format.ToString()),
+                    new KeyValuePair<string, string>("GC_Header", gcHeader),
+                    // No SHA1 of the image: hashing the whole image (up to 1.4 GB) takes too long.
+                }));
+                Log.Info("--------------------", ConsoleColor.Cyan);
+
+                List<FileEntry> list = allEntries.OfType<FileEntry>().ToList();
+
+                // A .tgc that could not be read stays a plain file (see FSEntry.Read). Tell the user why,
+                // otherwise its contents (e.g. the ROMs) are simply missing without any hint.
+                foreach (FileEntry entry in list.Where(e => e.LoadError != null))
+                {
+                    Log.Warning("Could not read \"" + entry.FullName + "\" as TGC, it is treated as a normal file: " + entry.LoadError);
+                }
+
+                // Creates the output folder if it doesn't exist yet (-Destination). Not needed when the list only goes to stdout.
+                if (listFiles != "JsonLines")
+                {
+                    try
+                    {
+                        Directory.CreateDirectory(outDir);
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Error("Could not create the output folder \"" + outDir + "\": " + Errors.GetInnerMessage(e));
+                        imageError = true;
+                        return;
+                    }
+                }
+
+                if (listFiles != null)
+                {
+                    ListEntries(list, outDir);
+                }
+                else if (extract != null)
+                {
+                    ExtractMatching(list, stream, outDir);
+                }
+                else
+                {
+                    bool found = false;
+                    foreach (FileEntry entry in list)
+                    {
+                        if (KnownRoms.TryGetValue(entry.Name, out string romName))
+                        {
+                            found = true;
+                            AddExtractedFile(ExportEntry(entry, romName, outDir, stream));
+                        }
+                    }
+                    if (!found)
+                    {
+                        Log.Error("Could not find any supported OoT, MQ or MM ROM in \"" + fileInfo.Name + "\".");
+                        imageError = true;
+                    }
+                }
+            }
+        }
+
+        private static void ListEntries(List<FileEntry> list, string outDir)
+        {
+            if (listFiles == "JsonLines")
+            {
+                // Unsorted, in the order of the file system (FST): every entry is written as soon as it is formatted.
+                // Non-ASCII characters are escaped, so the names survive any console encoding.
+                foreach (FileEntry entry in list)
+                {
+                    Console.Out.WriteLine(Json.Serialize(EntryToJson(entry), false, true));
+                }
+                imageWritten = true;
+                return;
+            }
+
+            // OrderBy is stable: entries with the same offset keep the order of the file system
+            List<FileEntry> table = list.OrderBy(e => e.FileOffset).ToList();
+            string fileName;
+            string content;
+            if (listFiles == "Json")
+            {
+                fileName = "FileList.json";
+                content = Json.Serialize(table.Select(e => new JsonObject
+                {
+                    { "FileOffset", e.FileOffset },
+                    { "Size", e.Size },
+                    { "Path", e.Path },
+                    { "Name", e.Name },
+                }).ToList());
+            }
+            else
+            {
+                fileName = "FileList.txt";
+                content = FormatTable(table);
+            }
+            string listPath = Path.Combine(outDir, fileName);
+            if (!force && File.Exists(listPath))
+            {
+                Log.Warning("Skipped \"" + fileName + "\": the file already exists. Use -Force to overwrite it.");
+                return;
+            }
+            try
+            {
+                File.WriteAllText(listPath, content + Environment.NewLine, new UTF8Encoding(false));
+                Log.Info("File list written to \"" + listPath + "\".");
+                imageWritten = true;
+            }
+            catch (Exception e)
+            {
+                Log.Error("Could not write \"" + listPath + "\": " + Errors.GetInnerMessage(e));
+                imageError = true;
+            }
+        }
+
+        private static JsonObject EntryToJson(FileEntry entry)
+        {
+            JsonObject obj = new JsonObject
+            {
+                { "Type", entry.Type },
+                { "Index", entry.Index },
+                { "FileOffset", entry.FileOffset },
+                { "Size", entry.Size },
+                { "Path", entry.Path },
+                { "Name", entry.Name },
+                { "FullName", entry.FullName },
+                { "IsTGC", entry is TGC },
+            };
+            if (entry.LoadError != null)
+            {
+                obj.Add("LoadError", entry.LoadError);
+            }
+            return obj;
+        }
+
+        /// <summary>A table like Format-Table -AutoSize: numbers aligned right, text aligned left, the last column not padded.</summary>
+        private static string FormatTable(List<FileEntry> table)
+        {
+            string[] headers = { "FileOffset", "Size", "Path", "Name" };
+            List<string[]> rows = table.Select(e => new[] { e.FileOffset.ToString(), e.Size.ToString(), e.Path, e.Name }).ToList();
+            bool[] rightAligned = { true, true, false, false };
+            int[] widths = new int[headers.Length];
+            for (int c = 0; c < headers.Length; c++)
+            {
+                widths[c] = Math.Max(headers[c].Length, rows.Count > 0 ? rows.Max(r => DisplayWidth(r[c])) : 0);
+            }
+
+            StringBuilder sb = new StringBuilder();
+            void AppendRow(string[] cells)
+            {
+                for (int c = 0; c < cells.Length; c++)
+                {
+                    bool last = c == cells.Length - 1;
+                    string padding = new string(' ', widths[c] - DisplayWidth(cells[c]));
+                    string cell = rightAligned[c] ? padding + cells[c] : (last ? cells[c] : cells[c] + padding);
+                    sb.Append(cell);
+                    if (!last)
+                    {
+                        sb.Append(' ');
+                    }
+                }
+                sb.AppendLine();
+            }
+            AppendRow(headers);
+            AppendRow(headers.Select(h => new string('-', h.Length)).ToArray());
+            foreach (string[] row in rows)
+            {
+                AppendRow(row);
+            }
+            return sb.ToString().TrimEnd();
+        }
+
+        /// <summary>
+        /// Width of a text in console cells: East Asian wide and full-width characters (e.g. Japanese names) take two cells.
+        /// Simplified version of the check PowerShell does for Format-Table.
+        /// </summary>
+        private static int DisplayWidth(string text)
+        {
+            int width = 0;
+            foreach (char c in text)
+            {
+                bool wide = (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) || (c >= 0xAC00 && c <= 0xD7A3)
+                    || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0xFE30 && c <= 0xFE4F) || (c >= 0xFF00 && c <= 0xFF60) || (c >= 0xFFE0 && c <= 0xFFE6);
+                width += wide ? 2 : 1;
+            }
+            return width;
+        }
+
+        private static void ExtractMatching(List<FileEntry> list, Stream stream, string outDir)
+        {
+            Regex regex;
+            try
+            {
+                // Ignores case like -match in PowerShell
+                regex = new Regex(extract, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            }
+            catch (ArgumentException e)
+            {
+                Log.Error("Invalid regular expression \"" + extract + "\": " + e.Message);
+                imageError = true;
+                return;
+            }
+            List<FileEntry> selected = list.Where(e => regex.IsMatch(e.FullName)).ToList();
+            // With -TGCAsFolder a successfully read .tgc is a folder: it is not written as a file, only its contents are.
+            List<FileEntry> skipped = selected.Where(e => e is TGC).ToList();
+            selected = selected.Where(e => !(e is TGC)).ToList();
+            foreach (FileEntry tgc in skipped)
+            {
+                Log.Info("\"" + tgc.FullName + "\" is treated as a folder (-TGCAsFolder), so it is not extracted as a file. Its contents are matched on their own.");
+            }
+            if (selected.Count > 0)
+            {
+                foreach (FileEntry entry in selected)
+                {
+                    AddExtractedFile(ExportEntry(entry, GetOutputRelativePath(entry), outDir, stream));
+                }
+            }
+            else
+            {
+                if (skipped.Count == 0)
+                {
+                    Log.Error("Could not find any file or path matching the regular expression \"" + extract + "\".");
+                }
+                // Nothing to extract
+                imageError = true;
+            }
+        }
+
+        /// <summary>
+        /// Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension
+        /// .n64 changed to .z64. Files inside a .tgc go into a folder named like the .tgc (including its extension).
+        /// </summary>
+        private static string GetOutputRelativePath(FSEntry entry)
+        {
+            string leaf = entry.Name;
+            if (string.Equals(Path.GetExtension(leaf), ".n64", StringComparison.OrdinalIgnoreCase))
+            {
+                leaf = Path.ChangeExtension(leaf, ".z64");
+            }
+            string dir = entry.RelativePath.Trim('/');
+            FSEntry parentFile = entry.GetParentFile();
+            if (parentFile != null)
+            {
+                string tgcDir = GetOutputRelativePath(parentFile);
+                dir = dir.Length > 0 ? tgcDir + "/" + dir : tgcDir;
+            }
+            return dir.Length > 0 ? dir + "/" + leaf : leaf;
+        }
+
+        /// <summary>
+        /// Returns the first part of directory below root that exists as a file instead of a folder, or null.
+        /// Example: a .tgc was extracted as a file before and is now extracted as a folder (-TGCAsFolder).
+        /// </summary>
+        private static string GetBlockingFile(string root, string directory)
+        {
+            // Fast path: the folder already exists (true for almost every file after the first one in a folder)
+            if (Directory.Exists(directory))
+            {
+                return null;
+            }
+            string path = root;
+            foreach (string part in directory.Substring(root.Length).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                path = Path.Combine(path, part);
+                if (File.Exists(path))
+                {
+                    return path;
+                }
+                // Nothing below a missing folder can exist
+                if (!Directory.Exists(path))
+                {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// Extracts one file from the (already open) image below outDir. Without -Force it never overwrites: warns and returns null instead.
+        /// Any other error is reported too, but does not stop the program, so the remaining files still get extracted.
+        /// </summary>
+        private static FileInfo ExportEntry(FileEntry entry, string relativePath, string outDir, Stream stream)
+        {
+            try
+            {
+                string target = Path.GetFullPath(Path.Combine(outDir, relativePath));
+                string root = Path.GetFullPath(outDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+                // Names come from the image. Don't let them (e.g. with "..") point outside of the output folder.
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException("The path \"" + relativePath + "\" points outside of the output folder.");
+                }
+
+                // A folder on the way to the target exists as a file: replace it with -Force, otherwise skip
+                string blocking = GetBlockingFile(root, Path.GetDirectoryName(target));
+                if (blocking != null)
+                {
+                    if (!force)
+                    {
+                        // One warning per blocking file, not one for every file that would be extracted below it
+                        if (BlockingFiles.Add(blocking))
+                        {
+                            Log.Warning("Skipped the files in \"" + blocking.Substring(root.Length) + "\": a file with this name already exists. Use -Force to replace it with a folder.");
+                        }
+                        return null;
+                    }
+                    File.Delete(blocking);
+                }
+                // The other way round a folder is never deleted, not even with -Force: it could contain anything.
+                if (Directory.Exists(target))
+                {
+                    Log.Warning("Skipped \"" + relativePath + "\": a folder with this name already exists. It is not replaced, not even with -Force.");
+                    return null;
+                }
+
+                return entry.WriteFile(stream, target, force);
+            }
+            catch (FileAlreadyExistsException)
+            {
+                Log.Warning("Skipped \"" + relativePath + "\": the file already exists. Use -Force to overwrite it.");
+            }
+            catch (Exception e)
+            {
+                Log.Error("Could not extract \"" + entry.FullName + "\": " + Errors.GetInnerMessage(e));
+                // Whether this is fatal is decided after all files were extracted (fatal if none was written)
+                imageError = true;
+            }
+            return null;
+        }
+
+        /// <summary>Remembers an extracted file. ROMs (.z64, as .n64 is renamed on extraction) are passed on to the check right away.</summary>
+        private static void AddExtractedFile(FileInfo file)
+        {
+            if (file == null)
+            {
+                return;
+            }
+            imageWritten = true;
+            if (string.Equals(file.Extension, ".z64", StringComparison.OrdinalIgnoreCase))
+            {
+                GetHashCheck().Add(file.FullName, false);
+            }
+            hashCheck?.Receive();
+        }
+    }
+
+    internal struct HashCheckSummary
+    {
+        /// <summary>Number of files given as input (not extracted ones) that could be checked.</summary>
+        public int InputsChecked;
+        /// <summary>Number of files whose check reported an error.</summary>
+        public int Errors;
+    }
+
+    /// <summary>
+    /// Checks ROMs in the background: first it updates the lists of supported ROMs, then it checks every ROM as soon as
+    /// it is added, while the extraction goes on. Messages and results are passed on by the main thread (Receive),
+    /// so they don't get mixed into other output.
+    /// </summary>
+    internal sealed class HashCheck
+    {
+        private readonly BlockingCollection<KeyValuePair<string, bool>> input = new BlockingCollection<KeyValuePair<string, bool>>();
+        private readonly QueuedLog queue = new QueuedLog();
+        private readonly ILog log;
+        private readonly bool jsonLines;
+        private readonly Task task;
+        private int queued;
+        private int inputsChecked;
+        private int errors;
+
+        public HashCheck(bool noUpdate, ILog log, bool jsonLines)
+        {
+            this.log = log;
+            this.jsonLines = jsonLines;
+            task = Task.Run(() =>
+            {
+                HMHashList hashes = new HMHashList(ConsoleUtil.ProgramDirectory, queue);
+                hashes.Load(noUpdate);
+                foreach (KeyValuePair<string, bool> item in input.GetConsumingEnumerable())
+                {
+                    RomCheckResult result = hashes.Check(item.Key, out bool error);
+                    if (error)
+                    {
+                        Interlocked.Increment(ref errors);
+                    }
+                    if (result != null)
+                    {
+                        if (item.Value)
+                        {
+                            Interlocked.Increment(ref inputsChecked);
+                        }
+                        queue.Enqueue(_ => Print(result));
+                    }
+                }
+            });
+        }
+
+        /// <param name="isInput">true: a file given as input; false: a ROM extracted from an image.</param>
+        public void Add(string path, bool isInput)
+        {
+            input.Add(new KeyValuePair<string, bool>(path, isInput));
+            queued++;
+        }
+
+        /// <summary>Passes on the messages and results that arrived so far.</summary>
+        public void Receive()
+        {
+            queue.Drain(log);
+        }
+
+        /// <summary>No more ROMs follow: waits for the remaining ones and passes on everything.</summary>
+        public HashCheckSummary Finish()
+        {
+            input.CompleteAdding();
+            if (queued == 0)
+            {
+                // No ROM was passed on (none found, none extracted or an error before): nothing to check, so don't wait
+                // for the update. The task runs on a background thread and ends with the program (files are written atomically).
+                Receive();
+                return new HashCheckSummary();
+            }
+            try
+            {
+                while (!task.Wait(50))
+                {
+                    Receive();
+                }
+            }
+            catch (AggregateException e)
+            {
+                Receive();
+                log.Error("Error while checking the ROMs: " + Errors.GetInnerMessage(e));
+                return new HashCheckSummary { InputsChecked = inputsChecked, Errors = errors + 1 };
+            }
+            Receive();
+            return new HashCheckSummary { InputsChecked = inputsChecked, Errors = errors };
+        }
+
+        private void Print(RomCheckResult result)
+        {
+            if (jsonLines)
+            {
+                Console.Out.WriteLine(Json.Serialize(result.ToJson(), false, true));
+            }
+            else
+            {
+                Console.Out.WriteLine();
+                Console.Out.WriteLine(ConsoleUtil.FormatResult(result));
+            }
+        }
+    }
+}

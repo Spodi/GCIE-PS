@@ -1,0 +1,53 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Windows: .NET Framework 4.8. It comes with Windows 10 and 11, so the program doesn't have to bring a runtime.
+    Linux and macOS, two variants (see build.ps1):
+     - with a runtime identifier (-r linux-x64, ...): self-contained single file with .NET 10 inside, .NET doesn't have to be installed.
+     - without: framework-dependent, needs an installed .NET 10 (or newer) runtime, but is small and the same for every platform.
+    The sources of GCIE.Core are compiled into the program, so it doesn't need GCIE.Core.dll. The DLL is only built for PowerShell.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net48;net10.0</TargetFrameworks>
+    <AssemblyName>GCIE</AssemblyName>
+    <RootNamespace>GCIE.Cli</RootNamespace>
+    <Product>GameCube Image Extractor</Product>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+    <!-- Framework-dependent: also run on newer .NET versions if .NET 10 itself isn't installed -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0' And '$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\GCIE.Core\**\*.cs" Exclude="..\GCIE.Core\obj\**;..\GCIE.Core\bin\**" />
+    <Compile Include="*.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!--
+    A self-contained program contains the .NET runtime, which is MIT licensed: its license and third party notices have to be
+    passed on. They are copied from the runtime pack that was used for the build.
+  -->
+  <Target Name="PublishRuntimeLicenses" AfterTargets="Publish" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <_RuntimePackDir Include="@(ResolvedRuntimePack->'%(PackageDirectory)')" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_RuntimePackDir->'%(Identity)/LICENSE.TXT')" DestinationFiles="$(PublishDir)licenses/dotnet/LICENSE.TXT" />
+    <Copy SourceFiles="@(_RuntimePackDir->'%(Identity)/THIRD-PARTY-NOTICES.TXT')" DestinationFiles="$(PublishDir)licenses/dotnet/THIRD-PARTY-NOTICES.TXT" />
+  </Target>
+
+</Project>
