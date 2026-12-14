@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- netstandard2.0: the same DLL works in .NET Framework 4.8 (Windows PowerShell 5.1) and in .NET 8+ (PowerShell 7) -->
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>GCIE</RootNamespace>
+    <AssemblyName>GCIE.Core</AssemblyName>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <IsTrimmable Condition="'$(TargetFramework)' != 'netstandard2.0'">true</IsTrimmable>
+  </PropertyGroup>
+
+</Project>
