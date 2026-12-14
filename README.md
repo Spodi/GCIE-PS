@@ -27,7 +27,7 @@ The PowerShell archive does not contain the program, but the library `GCIE.Core.
 > ```
 
 ## Usage
-On Windows, images and ROMs can be dragged onto `GCIE.exe`. Several files can be dragged at once.
+On Windows, images and ROMs can be dragged onto `GCIE.exe`. Several files can be dragged at once. The extracted files are written to the folder of the dragged files. When dragging onto a shortcut to `GCIE.exe`, they are written to the folder set in the shortcut's "Start in" field instead. For a new shortcut, this is the folder of `GCIE.exe`.
 
 Examples for the command line, run in the program folder:
 ```
