@@ -1,54 +1,143 @@
-# GameCube Image Extractor Script for PowerShell
-## DESCRIPTION
-Extracts or lists files from an uncompressed GameCube image (gcm/iso) or a standalone .tgc file. As this was originally written for Harbour Masters ports, it tries to extract a supported OoT, MQ or MM ROM by default. But it can also be used to extract any raw file from the image by name or just list its file system.
+# GameCube Image Extractor (GCIE)
+GCIE extracts and lists files in uncompressed GameCube disc images (GCM/ISO) and standalone TGC files. By default, it extracts the Ocarina of Time, Master Quest and Majora's Mask ROMs supported by the Harbour Masters ports. Any other file can be extracted by name, and the complete file system can be listed.
 
-The format is detected by the content of the file. The file extension doesn't matter. Compressed images (GCZ, CISO, WIA, RVZ) are not supported. Convert them to ISO with Dolphin first.
+The extracted ROMs are verified against the lists of supported ROMs of Ship of Harkinian and 2 Ship 2 Harkinian. Existing N64 ROMs can be verified in the same way, for example ROMs dumped from a cartridge.
 
-Extracted files and file lists are written to the current folder, or to the folder given with -Destination. Existing files are never overwritten unless -Force is used (a warning is shown and the file is skipped).
+GCIE detects the type of each file from its content. The file extension is not relevant. Compressed image formats (GCZ, CISO, WIA, RVZ) are not supported and must first be converted to ISO with Dolphin.
 
-The automatic extraction also checks the extracted ROMs against the lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian). The lists are downloaded from GitHub and kept for an hour. If GitHub can't be reached, the last downloaded lists are used. With -NoUpdate only the last downloaded lists are used, without asking GitHub.
+## Download
+The archives are available on the [releases page](https://github.com/Spodi/GCIE-PS/releases).
 
-Works with Windows PowerShell 5.1 and PowerShell 7. On macOS and Linux install PowerShell 7. It already includes .NET.
+| System | Archive | Requirements |
+|---|---|---|
+| Windows 10 and 11 | `GCIE-<version>-win.zip` | None (.NET Framework 4.8 is part of Windows) |
+| Linux (x64, Arm64) | `GCIE-<version>-linux-x64.tar.gz`<br>`GCIE-<version>-linux-arm64.tar.gz` | None (.NET is included) |
+| macOS (Intel, Apple silicon) | `GCIE-<version>-osx-x64.tar.gz`<br>`GCIE-<version>-osx-arm64.tar.gz` | None (.NET is included) |
+| Any | `GCIE-<version>-portable-net10.tar.gz` | [.NET Runtime](https://dotnet.microsoft.com/download) 10 or later |
+| PowerShell | `GCIE-<version>-PowerShell.zip` | Windows PowerShell 5.1 or PowerShell 7 |
 
-> [!TIP]
-> On Windows you can also drag and drop your image onto the included batch file instead of starting the script the usual way. This starts the automatic extraction.
+The portable archive is considerably smaller, but requires an installed .NET Runtime. GCIE is started with the included script (`./GCIE`) or with `dotnet GCIE.dll`.
 
-There is also a C# port of an older version of this script by xoascf (aka Amaro). It is outdated and doesn't include the newer features and fixes: https://github.com/xoascf/GCIE
+The PowerShell archive does not contain the program, but the library `GCIE.Core.dll` for use in PowerShell scripts (see [Using GCIE.Core.dll in PowerShell](#using-gciecoredll-in-powershell)).
+
+> [!NOTE]
+> macOS may block programs downloaded from the internet. In this case, remove the quarantine attribute in the extracted folder:
+> ```
+> xattr -d com.apple.quarantine GCIE
+> ```
+
+## Usage
+On Windows, images and ROMs can be dragged onto `GCIE.exe`. Several files can be dragged at once.
+
+Examples for the command line, run in the program folder:
+```
+./GCIE game.iso                                  # Extract the supported ROMs
+./GCIE game.iso -Destination roms                # Extract the supported ROMs to the folder "roms"
+./GCIE game.iso -ListFiles Text                  # Save a list of all files as FileList.txt
+./GCIE game.iso -Extract '\.thp$'                # Extract all files matching a regular expression
+./GCIE game.iso -Extract 'zlp_f' -TGCAsFolder    # Extract a file stored inside a TGC file
+./GCIE rom.z64                                   # Verify an existing ROM
+./GCIE game1.iso game2.iso rom.z64               # Process several files
+```
+This notation works in PowerShell on all platforms and in the shells of Linux and macOS. In the Windows Command Prompt (cmd), use `.\GCIE` or `GCIE` instead, and double quotes instead of single quotes. If the program folder is in the `PATH`, GCIE can be called by name from any folder.
+
+Output is written to the current folder, or to the folder specified with `-Destination`. Existing files are skipped with a warning. To overwrite them, specify `-Force`. Folders are never overwritten, not even with `-Force`. If a folder has the same name as an output file, the file is skipped with a warning. A file with the same name as an output folder is replaced with `-Force`. This is the case, for example, when an already existing TGC file is extracted again with `-TGCAsFolder`.
+
+The lists of supported ROMs are downloaded from GitHub and cached for one hour in `HMHashes.json` in the program folder. If GitHub is unavailable, the most recently downloaded lists are used. With `-NoUpdate`, GitHub is not contacted. On Linux and macOS, the program folder must be writable for the cache.
+
+## Command line reference
+```
+GCIE [-FileIn] <file> [<file> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
+GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-TGCAsFolder] [-Force] [-Destination <folder>]
+GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFolder] [-Force] [-Destination <folder>] [-Verbose]
+GCIE -UpdateHashes [-Verbose]
+```
+Each file is handled according to its content:
+- **GameCube disc image or TGC file:** Without `-ListFiles` or `-Extract`, the supported ROMs are extracted and verified.
+- **N64 ROM:** The ROM is verified. The SHA-1 hash, the N64 header and the matching ports and ROM names are displayed. ROMs are recognized by their first bytes, or by the extensions `.z64`, `.v64` and `.n64`. The N64 header is only displayed for ROMs in big-endian byte order (z64).
+- **Any other file:** An error is reported for this file, and GCIE continues with the remaining files.
+
+Parameter names are case-insensitive and may be abbreviated as long as they remain unique (for example `-Dest`). `GCIE -?` displays a short help text.
+
+| Parameter | Description |
+|---|---|
+| `-FileIn <file> [<file> ...]` | One or more GameCube disc images (uncompressed GCM/ISO), standalone TGC files or N64 ROMs. The parameter name is optional. Without files, the paths are read from standard input (see [Reading paths from standard input](#reading-paths-from-standard-input)). If GCIE is started without any parameters, it prompts for a file. |
+| `-Extract <regex>` | Extracts all files whose full path matches the regular expression (case-insensitive). The folder structure of the image is recreated in the output folder. Accepts a single image only. |
+| `-ListFiles <Text\|Json\|JsonLines>` | Lists all files in the image instead of extracting them. `Text` and `Json` save the list as `FileList.txt` or `FileList.json` in the output folder. `JsonLines` writes one JSON object per file to standard output (see [Processing the output](#processing-the-output)). Accepts a single image only. |
+| `-TGCAsFolder` | Treats TGC files as folders and reads their file systems recursively. When extracting, a folder with the contents of the TGC file is created instead of the file itself. Without this switch, TGC files are treated as regular files. The default extraction always reads TGC files, as the ROMs are stored in them. |
+| `-Force` | Overwrites existing files. Folders are never overwritten (see [Usage](#usage)). |
+| `-Destination <folder>` | Output folder for extracted files and file lists. Default: the current folder. The folder is created if it does not exist. |
+| `-NoPause` | Exits without waiting for a key press. Intended for automation. |
+| `-NoUpdate` | Uses only the cached lists of supported ROMs, regardless of their age, and does not contact GitHub. Without cached lists, ROMs are still extracted and hashed, but not assigned to a port. |
+| `-UpdateHashes` | Only updates the cached lists of supported ROMs, without processing any files. |
+| `-JsonLines` | Writes the verification results as JSON Lines to standard output. |
+| `-Verbose` | Displays additional diagnostic messages. |
 
 Exit codes:
-- 0: no errors. Files that are skipped because they already exist are not an error.
-- 1: fatal error, nothing could be written (no file and no file list). This includes "nothing found to extract".
-- 2: an error occurred, but the script went on and wrote at least one file (e.g. one file could not be extracted or a ROM could not be checked).
 
-## PARAMETER
-### -FileIn <String\>
-**[MANDATORY]**\
-GameCube image (uncompressed gcm/iso) or standalone .tgc file to extract or list files from.
+| Code | Meaning |
+|---|---|
+| 0 | Completed without errors. Files skipped because they already exist are not considered errors. |
+| 1 | None of the files could be processed. For an image, this means that nothing was written, including the case that no matching file was found. With `-UpdateHashes`: no list is available, neither an updated nor a cached one. |
+| 2 | Errors occurred, but at least one file was processed (for example, a single file could not be extracted, a ROM could not be verified or one of several files has an unknown format). With `-UpdateHashes`: the lists could not be updated. The cached lists are retained. |
 
-### -Extract <String\>
-Extracts all files where their full name (path + name) matches this regular expression. The folder structure of the image is rebuilt in the output folder (see -Destination).
-
-### -ListFiles <"Object", "Text", "Json"\>
-Lists all files in the image. "Object" sends the file information as objects to the pipeline. "Text" and "Json" save the file information as "FileList.txt" or "FileList.json" in the output folder (see -Destination).
-
-### -TGCAsFolder
-Off (default): a .tgc is treated like any other file, its file system is not read. On: a .tgc is treated like a folder and its file system is read recursively. On extraction a folder with the contents is created instead of the .tgc file. (The automatic ROM extraction always reads .tgc files, because the ROMs are stored in them.)
-
-### -Force
-Overwrites existing files instead of skipping them.
-
-### -Destination <String\>
-Folder for the extracted files and file lists. Default: the current folder. It is created if it doesn't exist.
-
-### -NoPause
-Does not pause at the end to keep the console open (useful for automation).
-
-### -NoUpdate
-Doesn't update the lists of supported ROMs from GitHub, only uses the last downloaded ones, no matter how old they are. Without a downloaded list the ROMs are still extracted, but not matched to a port.
-
-## SYNTAX
+## Reading paths from standard input
+If no files are specified, GCIE reads the paths from standard input, one per line. Empty lines are ignored, and quotes around a path are removed. This is useful for processing the results of a file search:
 ```
-.\GCIE-PS.ps1 [-FileIn] <String> [-NoPause] [-NoUpdate] [-Force] [-Destination <String>]
-.\GCIE-PS.ps1 [-FileIn] <String> [-ListFiles] <String> [-TGCAsFolder] [-Force] [-Destination <String>]
-.\GCIE-PS.ps1 [-FileIn] <String> [-Extract] <String> [-NoPause] [-NoUpdate] [-TGCAsFolder] [-Force] [-Destination <String>]
+find ~/roms -name '*.z64' | ./GCIE                                # Linux, macOS
+dir /b /s C:\roms\*.z64 | GCIE                                    # Windows Command Prompt
+(Get-ChildItem C:\roms -Recurse -Filter *.z64).FullName | ./GCIE  # PowerShell
+GCIE < list.txt                                                   # Paths from a text file
 ```
+The paths must be complete, or relative to the current folder. In PowerShell, pass `.FullName` as shown, as Windows PowerShell 5.1 may otherwise pass file names without their folder.
+
+Standard input is read as UTF-8 if it is valid UTF-8, otherwise in the encoding of the console. This covers PowerShell 7, the Windows Command Prompt and Linux and macOS. Two cases require attention on Windows:
+- Windows PowerShell 5.1 sends only ASCII characters by default. Paths with other characters, such as umlauts, are not found. Set `$OutputEncoding = [System.Text.UTF8Encoding]::new()` beforehand, or pass the files as arguments.
+- Text files with paths should be saved as UTF-8. Files saved as "ANSI" are not read correctly if they contain non-ASCII characters.
+
+## Processing the output
+With `-ListFiles JsonLines` and `-JsonLines`, standard output contains data only, one JSON object per line. All messages are written to standard error. Non-ASCII characters are escaped (for example `\u30d5`), so that file names are transferred correctly regardless of the console encoding.
+
+Example in PowerShell:
+```powershell
+$files = ./GCIE game.iso -ListFiles JsonLines -TGCAsFolder | ConvertFrom-Json
+$files | Where-Object Size -gt 1MB | Sort-Object Size
+```
+
+## Using GCIE.Core.dll in PowerShell
+`GCIE.Core.dll` from the PowerShell archive contains the classes on which GCIE is based. It can be used in Windows PowerShell 5.1 and in PowerShell 7 on all platforms.
+```powershell
+Add-Type -Path .\GCIE.Core.dll
+$disc = [GC.Disc]::new("$PWD\game.iso")
+$disc.Header.GameName
+$disc.GetAllEntries() | Where-Object Name -like '*.n64' | Select-Object FullName, Size, FileOffset
+```
+Note that .NET methods resolve relative paths against the working directory of the process, not against the current PowerShell location. Full paths are therefore recommended.
+
+## Building from source
+Requirements: PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/download). All archives can be built on any platform. However, the Linux and macOS archives should be built on Linux or macOS, as Windows cannot mark the program as executable.
+```
+./build.ps1
+```
+The archives are written to `dist/`. `tests/Test-Build.ps1` tests an archive on the current platform (requires Python 3):
+```
+./tests/Test-Build.ps1 ./dist/GCIE-<version>-linux-x64.tar.gz
+```
+Every change is built by GitHub Actions, and the archives are tested on Windows, Linux and macOS.
+
+## PowerShell version
+GCIE was originally developed as a PowerShell script (GCIE-PS), which remains available in the following branches:
+- **powershell_2025**: the PowerShell script up to release 25.04.04. This version is no longer developed.
+- **beta_2026**: the revised PowerShell script on which this C# version is based. This version receives bug fixes and minor improvements only.
+
+The first working C# port, based on an earlier version of the script, was created by xoascf (Amaro): https://github.com/xoascf/GCIE
+
+## AI disclosure
+- **powershell_2025** and older branches: written by Spodi without the use of AI.
+- **beta_2026**: based on powershell_2025, revised and extended with the assistance of AI (Claude).
+- **C# version** (this branch): developed with AI (Claude) as a port of beta_2026. Design decisions, review and testing by Spodi.
+
+For code created without any AI involvement, use the branch powershell_2025.
+
+## License
+This project is licensed under the MIT License, see [LICENSE](LICENSE). The Linux and macOS archives (except the portable archive) include the .NET Runtime, which is also licensed under the MIT License. Its license and third-party notices are located in `licenses/dotnet/`.
