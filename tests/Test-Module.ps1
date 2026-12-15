@@ -53,7 +53,7 @@ try {
     $files = @(Get-GCFile $image -WarningAction SilentlyContinue)
     Assert ($files.Count -eq 11) "Get-GCFile: 11 files ($($files.Count))"
     # Japanese name, written with \u escapes to keep this file ASCII
-    Assert (@($files | Where-Object { $_.FullName -match '^/ファイル/日本語\.txt$' }).Count -eq 1) 'Get-GCFile: Shift-JIS name decoded'
+    Assert (@($files | Where-Object { $_.FullName -match '^/\u30D5\u30A1\u30A4\u30EB/\u65E5\u672C\u8A9E\.txt$' }).Count -eq 1) 'Get-GCFile: Shift-JIS name decoded'
     Assert (@(Get-GCFile $image -Filter '*.n64' -WarningAction SilentlyContinue).Count -eq 3) 'Get-GCFile -Filter: 3 ROMs'
 
     # Pipeline from Get-ChildItem (binds -LiteralPath by PSPath), also with wildcard characters in the name

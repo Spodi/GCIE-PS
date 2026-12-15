@@ -85,6 +85,12 @@ try {
 
     if (Test-Path -LiteralPath (Join-Path $bin 'GCIE/GCIE.psd1')) {
         # --- PowerShell archive: module and examples, in PowerShell 7 and on Windows also in Windows PowerShell 5.1 ---
+        # Windows PowerShell 5.1 reads scripts without a BOM in the ANSI code page, so these must be ASCII. Checked here as
+        # well, so it is noticed on every platform and not only in powershell.exe.
+        $scripts = @(Get-Item -LiteralPath (Join-Path $PSScriptRoot 'Test-Module.ps1')) + @(Get-ChildItem -LiteralPath (Join-Path $bin 'examples') -Filter '*.ps1')
+        $nonAscii = @($scripts | Where-Object { [System.IO.File]::ReadAllBytes($_.FullName) | Where-Object { $_ -gt 127 } | Select-Object -First 1 } | ForEach-Object Name)
+        Assert ($nonAscii.Count -eq 0) "Scripts for Windows PowerShell 5.1 are ASCII ($($scripts.Count) checked$(if ($nonAscii) { ', not ASCII: ' + ($nonAscii -join ', ') }))"
+
         $hosts = @('pwsh')
         if ($IsWindows) {
             $hosts += 'powershell.exe'
