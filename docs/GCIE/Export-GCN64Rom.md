@@ -37,7 +37,7 @@ This cmdlet has no aliases.
 
 ## DESCRIPTION
 
-Extracts the N64 ROMs that GameCube releases of Ocarina of Time, Master Quest and Majora's Mask contain, and names them by game and region (for example TLoZ-OoT-GC-EU.z64). This is the same as the default extraction of the program GCIE, without the verification.
+Extracts the N64 ROMs that GameCube releases of Ocarina of Time, Master Quest and Majora's Mask contain, and names them by game and region (for example TLoZ-OoT-GC-EU.z64). The extension depends on the byte order of the ROM (see Export-GCFile). The new names are reported in the verbose output (-Verbose). This is the same as the default extraction of the program GCIE, without the verification.
 
 The written files are returned, so they can be passed to Test-N64Rom. Existing files are skipped with a warning, unless -Force is used. If an image contains none of these ROMs, an error is reported for it.
 

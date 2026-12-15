@@ -45,7 +45,7 @@ namespace GCIE.PowerShell
 
     /// <summary>
     /// Extracts files (from Get-GCFile) below a destination folder. The folder structure of the image is rebuilt, files
-    /// inside a TGC file go into a folder named like the TGC file, and .n64 files are renamed to .z64 (like GCIE -Extract).
+    /// inside a TGC file go into a folder named like the TGC file, and ROMs get the extension of their byte order (like GCIE -Extract).
     /// A TGC file that is passed in is written as a file.
     /// </summary>
     [Cmdlet(VerbsData.Export, "GCFile", SupportsShouldProcess = true)]
@@ -78,13 +78,13 @@ namespace GCIE.PowerShell
         {
             foreach (FileEntry entry in InputObject)
             {
-                string relative = FileExporter.GetOutputRelativePath(entry);
-                if (!ShouldProcess(entry.FullName, "Extract to \"" + System.IO.Path.Combine(exporter.Destination, relative) + "\""))
-                {
-                    continue;
-                }
                 try
                 {
+                    string relative = exporter.GetTargetPath(entry);
+                    if (!ShouldProcess(entry.FullName, "Extract to \"" + System.IO.Path.Combine(exporter.Destination, relative) + "\""))
+                    {
+                        continue;
+                    }
                     FileInfo written = exporter.Export(entry, relative);
                     if (written != null && PassThru)
                     {
@@ -148,6 +148,7 @@ namespace GCIE.PowerShell
                     continue;
                 }
                 found = true;
+                name = exporter.GetTargetPath(entry, name);
                 if (!ShouldProcess(entry.FullName, "Extract to \"" + System.IO.Path.Combine(exporter.Destination, name) + "\""))
                 {
                     continue;

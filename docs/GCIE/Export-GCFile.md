@@ -32,7 +32,7 @@ This cmdlet has no aliases.
 
 Writes the files from Get-GCFile below a destination folder. The folder structure of the image is recreated. The contents of a TGC file are written to a folder with the name of the TGC file. A TGC file that is passed in is written as a file.
 
-N64 ROMs with the extension .n64 are saved with the extension .z64, like in the program GCIE.
+N64 ROMs (files with the extension .z64, .v64 or .n64) are saved with the extension that the N64 community uses for their byte order: .z64 for big-endian, .v64 for byte-swapped and .n64 for word-swapped ROMs. The ROMs of the GameCube releases are big-endian but named .n64 in the image, so they are saved as .z64. ROMs with an unknown byte order keep their extension. A renamed file is reported in the verbose output (-Verbose). The program GCIE does the same.
 
 Existing files are skipped with a warning. To overwrite them, use -Force. Folders are never overwritten, not even with -Force. If a folder has the same name as a file to be written, the file is skipped with a warning. A file with the same name as a folder to be created is replaced with -Force.
 

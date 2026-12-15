@@ -61,7 +61,7 @@ GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGC
 GCIE -UpdateHashes [-Verbose]
 ```
 Each file is handled according to its content:
-- **GameCube disc image or TGC file:** Without `-ListFiles` or `-Extract`, the supported ROMs are extracted and verified.
+- **GameCube disc image or TGC file:** Without `-ListFiles` or `-Extract`, the supported ROMs are extracted, named by game and region (for example `TLoZ-OoT-GC-EU.z64`) and verified.
 - **N64 ROM:** The ROM is verified. The SHA-1 hash, the N64 header and one `Match` line per list that contains the ROM (port, version of the list and ROM name) are displayed. ROMs are recognized by their first bytes, or by the extensions `.z64`, `.v64` and `.n64`. The N64 header is only displayed for ROMs in big-endian byte order (z64).
 - **Any other file:** An error is reported for this file, and GCIE continues with the remaining files.
 
@@ -70,7 +70,7 @@ Parameter names are case-insensitive and may be abbreviated as long as they rema
 | Parameter | Description |
 |---|---|
 | `-FileIn <file> [<file> ...]` | One or more GameCube disc images (uncompressed GCM/ISO), standalone TGC files or N64 ROMs. The parameter name is optional. Without files, the paths are read from standard input (see [Reading paths from standard input](#reading-paths-from-standard-input)). If GCIE is started without any parameters, it prompts for a file. |
-| `-Extract <regex>` | Extracts all files whose full path matches the regular expression (case-insensitive). The folder structure of the image is recreated in the output folder. The contents of a TGC file are written to a folder with the name of the TGC file. Accepts a single image only. |
+| `-Extract <regex>` | Extracts all files whose full path matches the regular expression (case-insensitive). The folder structure of the image is recreated in the output folder. The contents of a TGC file are written to a folder with the name of the TGC file. N64 ROMs receive the extension that is common for their byte order (see [ROM file extensions](#rom-file-extensions)). Accepts a single image only. |
 | `-ListFiles <Text\|Json\|JsonLines>` | Lists all files in the image instead of extracting them, including TGC files and their contents. `Text` and `Json` save the list as `FileList.txt` or `FileList.json` in the output folder. `JsonLines` writes one JSON object per file to standard output (see [Processing the output](#processing-the-output)). Accepts a single image only. |
 | `-TGCAsFile` | Extracts matching TGC files as files instead of skipping them. Their contents are not extracted. Without this switch, a matching TGC file is skipped and only its contents are matched. TGC files are always read, including nested ones. Only available with `-Extract`. |
 | `-Force` | Overwrites existing files. Folders are never overwritten (see [Usage](#usage)). |
@@ -88,6 +88,9 @@ Exit codes:
 | 0 | Completed without errors. Files skipped because they already exist are not considered errors. |
 | 1 | None of the files could be processed. For an image, this means that nothing was written, including the case that no matching file was found. With `-UpdateHashes`: no list is available, neither an updated nor a cached one. |
 | 2 | Errors occurred, but at least one file was processed (for example, a single file could not be extracted, a ROM could not be verified or one of several files has an unknown format). With `-UpdateHashes`: the lists could not be updated. The cached lists are retained. |
+
+### ROM file extensions
+The N64 community uses the file extension to indicate the byte order of a ROM: `.z64` for big-endian, `.v64` for byte-swapped and `.n64` for word-swapped ROMs. The ROMs on the GameCube discs are big-endian but are named `.n64` there. GCIE therefore saves every extracted ROM with the extension that matches its byte order. ROMs with an unknown byte order keep their extension. Each renamed file is reported with a short note.
 
 ## Reading paths from standard input
 If no files are specified, GCIE reads the paths from standard input, one per line. Empty lines are ignored, and quotes around a path are removed. This is useful for processing the results of a file search:

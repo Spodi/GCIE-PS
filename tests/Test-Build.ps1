@@ -119,6 +119,7 @@ try {
         }
         Assert (@($r.Err | Where-Object { $_ -like '*broken.tgc*' }).Count -gt 0) 'Default extraction: warning for the broken TGC'
         Assert (@($r.Out | Where-Object { $_ -like 'GC_Header*GZLP - *' }).Count -eq 1) 'Default extraction: disc header shown'
+        Assert (@($r.Out | Where-Object { $_ -like '*Saved "/zelda2e.n64" as "TLoZ-MM-GC-US.z64" (big-endian).*' }).Count -eq 1) 'Default extraction: renamed ROM reported'
 
         $r = Invoke-Program $gcie @($image, '-NoPause', '-NoUpdate', '-Destination', $out1)
         Assert ($r.ExitCode -eq 0) 'Second extraction without -Force: exit code 0'
@@ -219,6 +220,13 @@ try {
 
         $r = Invoke-Program $gcie @($image, '-Extract', 'nothing-matches-this', '-NoPause', '-NoUpdate', '-Destination', $out3)
         Assert ($r.ExitCode -eq 1) '-Extract without a match: exit code 1'
+
+        # ROMs get the extension of their byte order, unknown ones keep their name
+        $out7 = Join-Path $work 'out7'
+        $r = Invoke-Program $gcie @((Join-Path $images 'roms.gcm'), '-Extract', '.', '-NoPause', '-NoUpdate', '-Destination', $out7)
+        $names = @(Get-ChildItem -LiteralPath $out7 -File | ForEach-Object Name | Sort-Object)
+        Assert (($names -join ',') -eq 'native.z64,swapped.v64,unknown.n64,words.n64') "-Extract: ROM extensions by byte order ($($names -join ', '))"
+        Assert (@($r.Out | Where-Object { $_ -like '*Saved "/*" as "*"*' }).Count -eq 3) '-Extract: 3 renamed ROMs reported'
 
         $r = Invoke-Program $gcie @($standalone, '-NoPause', '-NoUpdate', '-Destination', (Join-Path $work 'out4'))
         Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $work 'out4/TLoZ-OoT-GC-EU.z64'))) 'Standalone TGC: ROM extracted'

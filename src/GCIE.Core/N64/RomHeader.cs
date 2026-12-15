@@ -255,8 +255,10 @@ namespace N64
             return read < 4 ? RomByteOrder.Unknown : GetByteOrder(buffer);
         }
 
-        private static RomByteOrder GetByteOrder(byte[] buffer)
+        /// <summary>Byte order by the first 4 bytes of a ROM.</summary>
+        public static RomByteOrder GetByteOrder(byte[] buffer)
         {
+            if (buffer == null || buffer.Length < 4) { return RomByteOrder.Unknown; }
             if (ByteArrays.StartsWith(buffer, 0, 0x80, 0x37, 0x12, 0x40)) { return RomByteOrder.BigEndian; }
             if (ByteArrays.StartsWith(buffer, 0, 0x37, 0x80, 0x40, 0x12)) { return RomByteOrder.ByteSwapped; }
             if (ByteArrays.StartsWith(buffer, 0, 0x40, 0x12, 0x37, 0x80)) { return RomByteOrder.WordSwapped; }

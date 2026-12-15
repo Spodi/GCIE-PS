@@ -670,7 +670,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
             return null;
         }
 
-        /// <summary>Remembers an extracted file. ROMs (.z64, as .n64 is renamed on extraction) are passed on to the check right away.</summary>
+        /// <summary>Remembers an extracted file. ROMs (by extension, which the export sets by content) are passed on to the check right away.</summary>
         private static void AddExtractedFile(FileInfo file)
         {
             if (file == null)
@@ -678,7 +678,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 return;
             }
             imageWritten = true;
-            if (string.Equals(file.Extension, ".z64", StringComparison.OrdinalIgnoreCase))
+            if (FileExporter.IsRomFileName(file.Name))
             {
                 GetHashCheck().Add(file.FullName, false);
             }

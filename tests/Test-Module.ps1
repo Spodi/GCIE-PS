@@ -72,6 +72,13 @@ try {
     $written = @(Get-GCFile $image -Filter '*/a.bin' -WarningAction SilentlyContinue | Export-GCFile -Destination $out -PassThru -WarningAction SilentlyContinue -WarningVariable warnings)
     Assert ($written.Count -eq 0 -and @($warnings | Where-Object { "$_" -like '*already exists*' }).Count -eq 1) 'Export-GCFile: existing file skipped with a warning'
 
+    # ROMs get the extension of their byte order, reported in the verbose output
+    $out2 = Join-Path $WorkFolder 'out2'
+    $written = @(Get-GCFile (Join-Path $ImageFolder 'roms.gcm') | Export-GCFile -Destination $out2 -PassThru -Verbose 4>&1)
+    $names = @($written | Where-Object { $_ -is [System.IO.FileInfo] } | ForEach-Object Name | Sort-Object)
+    Assert (($names -join ',') -eq 'native.z64,swapped.v64,unknown.n64,words.n64') "Export-GCFile: ROM extensions by byte order ($($names -join ', '))"
+    Assert (@($written | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] -and $_.Message -like 'Saved *' }).Count -eq 3) 'Export-GCFile: 3 renamed ROMs in the verbose output'
+
     # Export-GCN64Rom | Test-N64Rom
     $roms = Join-Path $WorkFolder 'roms'
     $results = @(Export-GCN64Rom $image -Destination $roms -WarningAction SilentlyContinue | Test-N64Rom -NoUpdate -WarningAction SilentlyContinue)

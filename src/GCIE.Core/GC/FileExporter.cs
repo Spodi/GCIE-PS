@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using GCIE;
+using N64;
 
 namespace GC
 {
@@ -63,16 +64,13 @@ namespace GC
         public bool Force { get; }
 
         /// <summary>
-        /// Path of an entry relative to the output folder: the folder structure of the image, with the extension .n64
-        /// changed to .z64. Files inside a .tgc go into a folder named like the .tgc (including its extension).
+        /// Path of an entry relative to the output folder: the folder structure of the image. Files inside a .tgc go into
+        /// a folder named like the .tgc (including its extension). The extension of ROMs is only decided by Export, as it
+        /// depends on their content (see GetRomExtension).
         /// </summary>
         public static string GetOutputRelativePath(FSEntry entry)
         {
             string leaf = entry.Name;
-            if (string.Equals(System.IO.Path.GetExtension(leaf), ".n64", StringComparison.OrdinalIgnoreCase))
-            {
-                leaf = System.IO.Path.ChangeExtension(leaf, ".z64");
-            }
             string dir = entry.RelativePath.Trim('/');
             FSEntry parentFile = entry.GetParentFile();
             if (parentFile != null)
@@ -83,8 +81,89 @@ namespace GC
             return dir.Length > 0 ? dir + "/" + leaf : leaf;
         }
 
+        /// <summary>Whether the file name has one of the extensions of N64 ROMs (.z64, .v64, .n64).</summary>
+        public static bool IsRomFileName(string fileName)
+        {
+            string extension = System.IO.Path.GetExtension(fileName);
+            return string.Equals(extension, ".z64", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".v64", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(extension, ".n64", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// The extension that the N64 community uses for a byte order: .z64 for big-endian, .v64 for byte-swapped and
+        /// .n64 for word-swapped (little-endian) ROMs. null if the order is unknown.
+        /// </summary>
+        public static string GetRomExtension(RomByteOrder order)
+        {
+            switch (order)
+            {
+                case RomByteOrder.BigEndian: return ".z64";
+                case RomByteOrder.ByteSwapped: return ".v64";
+                case RomByteOrder.WordSwapped: return ".n64";
+                default: return null;
+            }
+        }
+
+        /// <summary>Byte order of a file in the image, by its first 4 bytes. Borrows the stream and restores its position.</summary>
+        public static RomByteOrder GetRomByteOrder(FileEntry entry, Stream stream)
+        {
+            if (entry.Size < 4)
+            {
+                return RomByteOrder.Unknown;
+            }
+            byte[] buffer = new byte[4];
+            long position = stream.Position;
+            try
+            {
+                stream.Seek(entry.FileOffset, SeekOrigin.Begin);
+                if (StreamUtil.ReadBlock(stream, buffer, buffer.Length) < 4)
+                {
+                    return RomByteOrder.Unknown;
+                }
+            }
+            finally
+            {
+                stream.Position = position;
+            }
+            return RomHeader.GetByteOrder(buffer);
+        }
+
+        /// <summary>
+        /// Final path of an entry below the output folder. A ROM (a target name with a ROM extension) gets the extension
+        /// of its byte order, so for example the big-endian ROMs of the GameCube releases, which are named .n64 there,
+        /// are saved as .z64. ROMs with an unknown byte order keep their extension.
+        /// </summary>
+        public static string GetTargetPath(FileEntry entry, Stream stream, string relativePath = null)
+        {
+            if (relativePath == null)
+            {
+                relativePath = GetOutputRelativePath(entry);
+            }
+            if (IsRomFileName(relativePath))
+            {
+                string extension = GetRomExtension(GetRomByteOrder(entry, stream));
+                if (extension != null)
+                {
+                    relativePath = System.IO.Path.ChangeExtension(relativePath, extension);
+                }
+            }
+            return relativePath;
+        }
+
         /// <summary>Opens the image of the entry itself (once per image, until Dispose).</summary>
         public FileInfo Export(FileEntry entry, string relativePath = null)
+        {
+            return Export(entry, GetStream(entry), relativePath);
+        }
+
+        /// <summary>The final path below the output folder (see GetTargetPath). Opens the image like Export.</summary>
+        public string GetTargetPath(FileEntry entry, string relativePath = null)
+        {
+            return GetTargetPath(entry, GetStream(entry), relativePath);
+        }
+
+        private Stream GetStream(FileEntry entry)
         {
             if (!StreamUtil.HasPath(entry.ImagePath))
             {
@@ -95,19 +174,17 @@ namespace GC
                 stream = StreamUtil.OpenRead(entry.ImagePath);
                 streams[entry.ImagePath] = stream;
             }
-            return Export(entry, stream, relativePath);
+            return stream;
         }
 
         /// <summary>
-        /// Writes one file. Borrows the stream of the image. relativePath defaults to GetOutputRelativePath(entry).
+        /// Writes one file. Borrows the stream of the image. relativePath defaults to GetOutputRelativePath(entry). ROMs
+        /// get the extension of their byte order (see GetTargetPath). A renamed file is reported with log.Info.
         /// Returns the written file, or null if it was skipped (a warning was logged then).
         /// </summary>
         public FileInfo Export(FileEntry entry, Stream stream, string relativePath = null)
         {
-            if (relativePath == null)
-            {
-                relativePath = GetOutputRelativePath(entry);
-            }
+            relativePath = GetTargetPath(entry, stream, relativePath);
             string target = System.IO.Path.GetFullPath(System.IO.Path.Combine(Destination, relativePath));
             // Names come from the image. Don't let them (e.g. with "..") point outside of the output folder.
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
@@ -139,13 +216,34 @@ namespace GC
 
             try
             {
-                return entry.WriteFile(stream, target, Force);
+                FileInfo written = entry.WriteFile(stream, target, Force);
+                ReportRename(entry, relativePath);
+                return written;
             }
             catch (FileAlreadyExistsException)
             {
                 log.Warning("Skipped \"" + relativePath + "\": the file already exists. Use -Force to overwrite it.");
                 return null;
             }
+        }
+
+        /// <summary>A short note if the written file got another name than in the image.</summary>
+        private void ReportRename(FileEntry entry, string relativePath)
+        {
+            string name = System.IO.Path.GetFileName(relativePath);
+            if (string.Equals(name, entry.Name, StringComparison.Ordinal))
+            {
+                return;
+            }
+            string message = "Saved \"" + entry.FullName + "\" as \"" + relativePath + "\"";
+            // Explain a changed extension of a ROM, as it is not obvious why .n64 became .z64
+            string extension = System.IO.Path.GetExtension(name);
+            if (IsRomFileName(name) && !string.Equals(extension, System.IO.Path.GetExtension(entry.Name), StringComparison.OrdinalIgnoreCase))
+            {
+                message += string.Equals(extension, ".z64", StringComparison.OrdinalIgnoreCase) ? " (big-endian)"
+                    : string.Equals(extension, ".v64", StringComparison.OrdinalIgnoreCase) ? " (byte-swapped)" : " (word-swapped)";
+            }
+            log.Info(message + ".");
         }
 
         /// <summary>

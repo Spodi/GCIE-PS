@@ -1,4 +1,5 @@
-"""Builds small synthetic GameCube test images (GCM with embedded TGCs, and a standalone TGC).
+"""Builds small synthetic GameCube test images (GCM with embedded TGCs, a GCM with ROMs in every byte order, and a
+standalone TGC).
 
 Usage: python3 -I mkimg.py <outdir>
 
@@ -133,6 +134,18 @@ tree = [
 ]
 with open(os.path.join(out, 'test.gcm'), 'wb') as f:
     f.write(gcm(tree, name='ゼルダ テスト'))
+# ROMs in every byte order, named with the wrong extension, to test the extension by content
+big = rom('ZELDA BYTE ORDER', 'NZLE')
+swapped = b''.join(big[i + 1:i + 2] + big[i:i + 1] for i in range(0, len(big), 2))
+words = b''.join(big[i:i + 4][::-1] for i in range(0, len(big), 4))
+rom_tree = [
+    ('native.v64', big),            # big-endian -> .z64
+    ('swapped.n64', swapped),       # byte-swapped -> .v64
+    ('words.z64', words),           # word-swapped -> .n64
+    ('unknown.n64', b'\0' * 4096),  # unknown -> stays .n64
+]
+with open(os.path.join(out, 'roms.gcm'), 'wb') as f:
+    f.write(gcm(rom_tree, name='ROM TEST'))
 with open(os.path.join(out, 'standalone.tgc'), 'wb') as f:
     f.write(tgc(inner))
 print('ok')
