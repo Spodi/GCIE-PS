@@ -169,6 +169,50 @@ namespace GCIE
         }
     }
 
+    /// <summary>Folders used by GCIE.</summary>
+    public static class AppPaths
+    {
+        /// <summary>Environment variable that overrides the cache folder (e.g. for a portable setup or for tests).</summary>
+        public const string CacheVariable = "GCIE_CACHE_DIR";
+
+        /// <summary>
+        /// Folder for files that GCIE writes itself (the lists of supported ROMs and the GitHub rate limits), in the usual place
+        /// of the system: %LOCALAPPDATA%\GCIE on Windows, ~/Library/Caches/GCIE on macOS, $XDG_CACHE_HOME/GCIE or ~/.cache/GCIE
+        /// on Linux. GCIE_CACHE_DIR overrides it. The folder is not created here, only when something is written.
+        /// </summary>
+        public static string CacheDirectory
+        {
+            get
+            {
+                string custom = Environment.GetEnvironmentVariable(CacheVariable);
+                if (!string.IsNullOrEmpty(custom))
+                {
+                    return Path.GetFullPath(custom);
+                }
+                if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
+                {
+                    return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GCIE");
+                }
+                string home = Environment.GetEnvironmentVariable("HOME");
+                if (string.IsNullOrEmpty(home))
+                {
+                    home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                }
+                if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.OSX))
+                {
+                    return Path.Combine(home, "Library", "Caches", "GCIE");
+                }
+                // Linux and other Unix systems: XDG Base Directory Specification (only absolute paths are valid there)
+                string xdg = Environment.GetEnvironmentVariable("XDG_CACHE_HOME");
+                if (!string.IsNullOrEmpty(xdg) && Path.IsPathRooted(xdg))
+                {
+                    return Path.Combine(xdg, "GCIE");
+                }
+                return Path.Combine(home, ".cache", "GCIE");
+            }
+        }
+    }
+
     public static class Errors
     {
         /// <summary>Errors often come wrapped in other exceptions. This returns the message of the innermost one.</summary>

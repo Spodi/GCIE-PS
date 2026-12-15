@@ -26,8 +26,8 @@ and verified, N64 ROMs are verified. Without files the paths are read from stdin
 
 Usage:
   GCIE [-FileIn] <file> [<file> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
-  GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-TGCAsFolder] [-Force] [-Destination <folder>]
-  GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFolder] [-Force] [-Destination <folder>] [-Verbose]
+  GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-Force] [-Destination <folder>]
+  GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFile] [-Force] [-Destination <folder>] [-Verbose]
   GCIE -UpdateHashes [-Verbose]
 
 Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at least one file was processed.";
@@ -57,7 +57,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
         private static bool noPause;
         private static bool noUpdate;
         private static bool updateHashes;
-        private static bool tgcAsFolder;
+        private static bool tgcAsFile;
         private static bool force;
         private static bool jsonLines;
         private static string destination;
@@ -126,7 +126,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 .Add("NoPause", ParamKind.Switch)
                 .Add("NoUpdate", ParamKind.Switch)
                 .Add("UpdateHashes", ParamKind.Switch)
-                .Add("TGCAsFolder", ParamKind.Switch)
+                .Add("TGCAsFile", ParamKind.Switch)
                 .Add("Force", ParamKind.Switch)
                 .Add("Destination", ParamKind.Value)
                 .Add("JsonLines", ParamKind.Switch)
@@ -151,7 +151,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 noPause = parser.Has("NoPause");
                 noUpdate = parser.Has("NoUpdate");
                 updateHashes = parser.Has("UpdateHashes");
-                tgcAsFolder = parser.Has("TGCAsFolder");
+                tgcAsFile = parser.Has("TGCAsFile");
                 force = parser.Has("Force");
                 jsonLines = parser.Has("JsonLines");
                 destination = parser.Get("Destination");
@@ -175,9 +175,9 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 {
                     throw new ArgumentException("-NoPause, -NoUpdate and -JsonLines can't be used with -ListFiles.");
                 }
-                if (tgcAsFolder && extract == null && listFiles == null)
+                if (tgcAsFile && extract == null)
                 {
-                    throw new ArgumentException("-TGCAsFolder can only be used with -Extract or -ListFiles.");
+                    throw new ArgumentException("-TGCAsFile can only be used with -Extract.");
                 }
                 if ((extract != null || listFiles != null) && files.Count > 1)
                 {
@@ -220,7 +220,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
         /// <summary>-UpdateHashes: only updates the lists of supported ROMs (exit codes like validateHMHash.ps1 -UpdateHashes).</summary>
         private static int UpdateHashes()
         {
-            HMHashList hashes = new HMHashList(ConsoleUtil.ProgramDirectory, Log);
+            HashList hashes = new HashList(AppPaths.CacheDirectory, Log);
             if (!hashes.Load(false))
             {
                 return 1;
@@ -356,17 +356,17 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 string gcHeader;
                 try
                 {
-                    // The automatic mode (no -Extract/-ListFiles) always needs the .tgc contents, the ROMs are inside of them.
-                    bool readTGC = tgcAsFolder || (extract == null && listFiles == null);
+                    // TGC files are always read (readTGC: true), also nested ones: each one is an entry of its own and a folder
+                    // with contents. -TGCAsFile only decides what -Extract does with a matching TGC (see ExtractMatching).
                     if (format == ImageFormat.GCM)
                     {
-                        Disc disc = new Disc(stream, readTGC);
+                        Disc disc = new Disc(stream, true);
                         allEntries = disc.GetAllEntries();
                         gcHeader = disc.ToString();
                     }
                     else
                     {
-                        TGC tgc = new TGC(stream, readTGC);
+                        TGC tgc = new TGC(stream, true);
                         allEntries = tgc.GetAllEntries();
                         gcHeader = "-"; // A TGC has no disc header (no game ID or game name)
                     }
@@ -582,12 +582,37 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 return;
             }
             List<FileEntry> selected = list.Where(e => regex.IsMatch(e.FullName)).ToList();
-            // With -TGCAsFolder a successfully read .tgc is a folder: it is not written as a file, only its contents are.
-            List<FileEntry> skipped = selected.Where(e => e is TGC).ToList();
-            selected = selected.Where(e => !(e is TGC)).ToList();
-            foreach (FileEntry tgc in skipped)
+            List<FileEntry> skipped = new List<FileEntry>();
+            if (tgcAsFile)
             {
-                Log.Info("\"" + tgc.FullName + "\" is treated as a folder (-TGCAsFolder), so it is not extracted as a file. Its contents are matched on their own.");
+                // A matching TGC is extracted as a file. Its contents (at any depth) are not extracted, otherwise the file
+                // and a folder with the same name would be written in the same run.
+                HashSet<FSEntry> tgcFiles = new HashSet<FSEntry>(selected.Where(e => e is TGC));
+                List<FileEntry> inside = selected.Where(e => IsInside(e, tgcFiles)).ToList();
+                selected = selected.Where(e => !IsInside(e, tgcFiles)).ToList();
+                // Tell the user about matching files that are skipped because of this, grouped by the TGC that is extracted
+                // (the outermost one: a matching TGC inside of another matching TGC is skipped, too).
+                foreach (IGrouping<FSEntry, FileEntry> group in inside.GroupBy(e => GetOutermost(e, tgcFiles)))
+                {
+                    int count = group.Count();
+                    Log.Info("\"" + group.Key.FullName + "\" is extracted as a file (-TGCAsFile), so " + count + " matching "
+                        + (count == 1 ? "file inside of it is" : "files inside of it are") + " not extracted. Run without -TGCAsFile to extract "
+                        + (count == 1 ? "it." : "them."));
+                    foreach (FileEntry entry in group)
+                    {
+                        Log.Verbose("Not extracted: \"" + entry.FullName + "\"");
+                    }
+                }
+            }
+            else
+            {
+                // A TGC is a folder: it is not written as a file, only its contents are (they are matched on their own).
+                skipped = selected.Where(e => e is TGC).ToList();
+                selected = selected.Where(e => !(e is TGC)).ToList();
+                foreach (FileEntry tgc in skipped)
+                {
+                    Log.Info("\"" + tgc.FullName + "\" is read as a folder, so it is not extracted as a file. Its contents are matched on their own. Use -TGCAsFile to extract the .tgc itself.");
+                }
             }
             if (selected.Count > 0)
             {
@@ -605,6 +630,33 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 // Nothing to extract
                 imageError = true;
             }
+        }
+
+        /// <summary>The outermost of the given TGC files that contains the entry (at any depth), or null.</summary>
+        private static FSEntry GetOutermost(FSEntry entry, HashSet<FSEntry> tgcFiles)
+        {
+            FSEntry outermost = null;
+            for (FSEntry parent = entry.GetParentFile(); parent != null; parent = parent.GetParentFile())
+            {
+                if (tgcFiles.Contains(parent))
+                {
+                    outermost = parent;
+                }
+            }
+            return outermost;
+        }
+
+        /// <summary>Whether the entry is stored inside (at any depth) one of the given TGC files.</summary>
+        private static bool IsInside(FSEntry entry, HashSet<FSEntry> tgcFiles)
+        {
+            for (FSEntry parent = entry.GetParentFile(); parent != null; parent = parent.GetParentFile())
+            {
+                if (tgcFiles.Contains(parent))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         /// <summary>
@@ -630,7 +682,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
 
         /// <summary>
         /// Returns the first part of directory below root that exists as a file instead of a folder, or null.
-        /// Example: a .tgc was extracted as a file before and is now extracted as a folder (-TGCAsFolder).
+        /// Example: a .tgc was extracted as a file before (-TGCAsFile) and is now extracted as a folder.
         /// </summary>
         private static string GetBlockingFile(string root, string directory)
         {
@@ -755,7 +807,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
             this.jsonLines = jsonLines;
             task = Task.Run(() =>
             {
-                HMHashList hashes = new HMHashList(ConsoleUtil.ProgramDirectory, queue);
+                HashList hashes = new HashList(AppPaths.CacheDirectory, queue);
                 hashes.Load(noUpdate);
                 foreach (KeyValuePair<string, bool> item in input.GetConsumingEnumerable())
                 {

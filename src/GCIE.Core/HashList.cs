@@ -22,22 +22,22 @@ namespace GCIE
         void Error(string message);
     }
 
-    /// <summary>One ROM from the list of supported ROMs of a Harbour Masters port.</summary>
+    /// <summary>One ROM from a list of supported ROMs (by default the lists of the Harbour Masters ports).</summary>
     public class SupportedHash
     {
         public string Name { get; set; }
         public string Sha1 { get; set; }
-        /// <summary>The port: "SoH" (Ship of Harkinian) or "2S2H" (2 Ship 2 Harkinian).</summary>
-        public string Game { get; set; }
+        /// <summary>The port the list belongs to, e.g. "SoH" (Ship of Harkinian) or "2S2H" (2 Ship 2 Harkinian).</summary>
+        public string Port { get; set; }
         /// <summary>The release tag the list is from, or "default branch".</summary>
         public string Version { get; set; }
 
         internal JsonObject ToJson()
         {
-            return new JsonObject { { "name", Name }, { "sha1", Sha1 }, { "Version", Version }, { "Game", Game } };
+            return new JsonObject { { "name", Name }, { "sha1", Sha1 }, { "Version", Version }, { "Port", Port } };
         }
 
-        internal static SupportedHash FromJson(object value, string game, string version)
+        internal static SupportedHash FromJson(object value, string port, string version)
         {
             if (!(value is JsonObject obj))
             {
@@ -47,9 +47,30 @@ namespace GCIE
             {
                 Name = obj.GetString("name"),
                 Sha1 = obj.GetString("sha1"),
-                Game = game ?? obj.GetString("Game"),
+                Port = port ?? obj.GetString("Port"),
                 Version = version ?? obj.GetString("Version"),
             };
+        }
+    }
+
+    /// <summary>One list that contains a checked ROM.</summary>
+    public class RomMatch
+    {
+        /// <summary>The port the list belongs to, e.g. "SoH".</summary>
+        public string Port { get; set; }
+        /// <summary>The release tag the list is from, or "default branch".</summary>
+        public string Version { get; set; }
+        /// <summary>The name of the ROM in this list, e.g. "PAL GC".</summary>
+        public string Name { get; set; }
+
+        public override string ToString()
+        {
+            return Port + " " + Version + ", " + Name;
+        }
+
+        internal JsonObject ToJson()
+        {
+            return new JsonObject { { "Port", Port }, { "Version", Version }, { "Name", Name } };
         }
     }
 
@@ -61,10 +82,12 @@ namespace GCIE
         public string Path { get; set; }
         public string SHA1 { get; set; }
         public N64.RomHeader N64_Header { get; set; }
-        /// <summary>The ports (with the version of their list) that support this ROM, comma separated, or null.</summary>
-        public string HM_Game { get; set; }
-        /// <summary>The names of the ROM in the lists of supported ROMs, comma separated, or null.</summary>
-        public string HM_Type { get; set; }
+        /// <summary>
+        /// Every list that contains this ROM, usually one. Empty if the ROM is in no list (or no list was available, see ListAvailable).
+        /// </summary>
+        public RomMatch[] Matches { get; set; } = new RomMatch[0];
+        /// <summary>false if no list of supported ROMs could be loaded, so the ROM could not be matched at all.</summary>
+        public bool ListAvailable { get; set; }
 
         public JsonObject ToJson()
         {
@@ -89,20 +112,20 @@ namespace GCIE
                 { "Path", Path },
                 { "SHA1", SHA1 },
                 { "N64_Header", header },
-                { "HM_Game", HM_Game },
-                { "HM_Type", HM_Type },
+                { "Matches", Matches.Select(m => m.ToJson()).ToList() },
+                { "ListAvailable", ListAvailable },
             };
         }
     }
 
     /// <summary>
-    /// The lists of supported ROMs of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian).
-    /// They are downloaded from GitHub and kept for an hour in "HMHashes.json" in the cache folder.
+    /// The lists of supported ROMs, by default those of the Harbour Masters ports (Ship of Harkinian and 2 Ship 2 Harkinian).
+    /// They are downloaded from GitHub and kept for an hour in "Hashes.json" in the cache folder.
     /// If GitHub can't be reached, the last downloaded lists are used.
     /// </summary>
-    public class HMHashList
+    public class HashList
     {
-        public const string HashFileName = "HMHashes.json";
+        public const string HashFileName = "Hashes.json";
         public const string RateLimitFileName = "GitHub_RateLimits.json";
 
         /// <summary>
@@ -123,8 +146,8 @@ namespace GCIE
         private readonly string hashFile;
         private readonly string rateLimitFile;
 
-        /// <param name="cacheDirectory">Folder of HMHashes.json and GitHub_RateLimits.json.</param>
-        public HMHashList(string cacheDirectory, ILog log)
+        /// <param name="cacheDirectory">Folder of Hashes.json and GitHub_RateLimits.json. It is created when something is written.</param>
+        public HashList(string cacheDirectory, ILog log)
         {
             this.log = log ?? throw new ArgumentNullException(nameof(log));
             hashFile = System.IO.Path.Combine(cacheDirectory, HashFileName);
@@ -184,7 +207,7 @@ namespace GCIE
                     }
                     // Fall back to the hashes of this port from the last successful update. Outdated hashes are better than none at all.
                     UpdateFailed = true;
-                    List<SupportedHash> previous = old?.Where(h => h.Game == port.Value).ToList();
+                    List<SupportedHash> previous = old?.Where(h => h.Port == port.Value).ToList();
                     if (previous != null && previous.Count > 0)
                     {
                         log.Warning("Could not update the list of supported ROMs of " + port.Value + " from GitHub. Using the list from the last successful update.");
@@ -283,15 +306,19 @@ namespace GCIE
                 Path = file.DirectoryName,
                 SHA1 = sha1,
                 N64_Header = header,
+                ListAvailable = Hashes.Count > 0,
             };
             if (sha1 != null)
             {
                 List<SupportedHash> compat = Hashes.Where(h => string.Equals(h.Sha1, sha1, StringComparison.OrdinalIgnoreCase)).ToList();
                 if (compat.Count > 0)
                 {
-                    // A hash can be listed more than once (e.g. in two repos): show every match, but each one only once.
-                    result.HM_Game = string.Join(", ", compat.Select(h => h.Game + " (" + h.Version + ")").Distinct());
-                    result.HM_Type = string.Join(", ", compat.Select(h => h.Name).Distinct());
+                    // A hash can be in more than one list (e.g. of two ports): every list is a match of its own,
+                    // but exact duplicates (same port, version and name) are shown only once.
+                    result.Matches = compat
+                        .GroupBy(h => h.Port + "\n" + h.Version + "\n" + h.Name)
+                        .Select(g => new RomMatch { Port = g.First().Port, Version = g.First().Version, Name = g.First().Name })
+                        .ToArray();
                 }
             }
             return result;
@@ -313,13 +340,13 @@ namespace GCIE
             }
         }
 
-        private static List<SupportedHash> ReadHashArray(object value, string game, string version)
+        private static List<SupportedHash> ReadHashArray(object value, string port, string version)
         {
             if (!(value is List<object> list))
             {
                 return null;
             }
-            return list.Select(v => SupportedHash.FromJson(v, game, version))
+            return list.Select(v => SupportedHash.FromJson(v, port, version))
                 .Where(h => h != null && !string.IsNullOrEmpty(h.Sha1))
                 .ToList();
         }
@@ -357,7 +384,7 @@ namespace GCIE
         }
 
         /// <summary>Downloads the list of supported ROMs of one port. Returns null if it fails (reported as warning, not as error).</summary>
-        private List<SupportedHash> GetHashes(HttpClient client, string repo, string game)
+        private List<SupportedHash> GetHashes(HttpClient client, string repo, string port)
         {
             // The only API request: the tag of the latest release
             string latestTag;
@@ -382,7 +409,7 @@ namespace GCIE
             List<SupportedHash> content = null;
             try
             {
-                content = ReadHashArray(Json.Parse(GetText(client, "https://raw.githubusercontent.com/" + Owner + "/" + repo + "/refs/tags/" + latestTag + RawFile)), game, latestTag);
+                content = ReadHashArray(Json.Parse(GetText(client, "https://raw.githubusercontent.com/" + Owner + "/" + repo + "/refs/tags/" + latestTag + RawFile)), port, latestTag);
             }
             catch (Exception e)
             {
@@ -395,7 +422,7 @@ namespace GCIE
                 // "HEAD" stands for the default branch of the repository, so its name doesn't have to be requested from the API.
                 try
                 {
-                    content = ReadHashArray(Json.Parse(GetText(client, "https://raw.githubusercontent.com/" + Owner + "/" + repo + "/HEAD" + RawFile)), game, "default branch");
+                    content = ReadHashArray(Json.Parse(GetText(client, "https://raw.githubusercontent.com/" + Owner + "/" + repo + "/HEAD" + RawFile)), port, "default branch");
                 }
                 catch (Exception e)
                 {
@@ -601,6 +628,8 @@ namespace GCIE
         /// </summary>
         public static void WriteAtomic(string path, string text)
         {
+            string directory = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(path));
+            Directory.CreateDirectory(directory);
             string tmpPath = path + ".tmp";
             File.WriteAllText(tmpPath, text + Environment.NewLine, new UTF8Encoding(false));
             if (File.Exists(path))

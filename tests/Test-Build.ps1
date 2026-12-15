@@ -107,6 +107,8 @@ Add-Type -LiteralPath '$($dll -replace "'", "''")'
     }
     else {
         # --- Program archive ---
+        # Own cache folder, so the test neither uses nor changes the real cache of the user
+        $env:GCIE_CACHE_DIR = Join-Path $work 'cache'
         $gcie = Join-Path $bin $(if (Test-Path -LiteralPath (Join-Path $bin 'GCIE.exe')) { 'GCIE.exe' } else { 'GCIE' })
         $roms = 'TLoZ-OoT-GC-EU.z64', 'TLoZ-OoT-MQ-GC-EU.z64', 'TLoZ-MM-GC-US.z64'
 
@@ -155,18 +157,44 @@ Add-Type -LiteralPath '$($dll -replace "'", "''")'
         $r = Invoke-Program $gcie @((Join-Path $work 'missing.iso'), '-NoPause')
         Assert ($r.ExitCode -eq 1) 'Missing file: exit code 1'
 
+        # Matching against the lists: a prepared Hashes.json in the cache folder (GCIE_CACHE_DIR), used with -NoUpdate
+        $romSha1 = (Get-FileHash -LiteralPath $romPaths[0] -Algorithm SHA1).Hash
+        $hashes = [ordered]@{
+            Hashes     = @(
+                [ordered]@{ name = 'Test ROM'; sha1 = $romSha1.ToLowerInvariant(); Version = '1.0'; Port = 'TestPort' }
+                [ordered]@{ name = 'Other name'; sha1 = $romSha1; Version = '2.0'; Port = 'OtherPort' }
+            )
+            lastUpdate = (Get-Date).ToString('o')
+        }
+        [void](New-Item -ItemType Directory -Path $env:GCIE_CACHE_DIR -Force)
+        [System.IO.File]::WriteAllText((Join-Path $env:GCIE_CACHE_DIR 'Hashes.json'), ($hashes | ConvertTo-Json -Depth 5), [System.Text.UTF8Encoding]::new($false))
+        $r = Invoke-Program $gcie @($romPaths[0], $romPaths[2], '-NoPause', '-NoUpdate', '-JsonLines')
+        $checked = ConvertFrom-JsonLines $r.Out
+        $first = @($checked | Where-Object Name -eq $roms[0])[0]
+        $other = @($checked | Where-Object Name -eq $roms[2])[0]
+        Assert ($r.ExitCode -eq 0 -and @($first.Matches).Count -eq 2 -and $first.Matches[0].Port -eq 'TestPort' -and $first.Matches[0].Name -eq 'Test ROM') 'Matches: ROM found in two lists'
+        Assert (@($other.Matches).Count -eq 0 -and $other.ListAvailable) 'Matches: ROM in no list'
+        $r = Invoke-Program $gcie @($romPaths[0], '-NoPause', '-NoUpdate')
+        Assert (@($r.Out | Where-Object { $_ -match '^Match +: TestPort 1\.0, Test ROM$' }).Count -eq 1 -and @($r.Out | Where-Object { $_ -match '^Match +: ' }).Count -eq 2) 'Text output: one Match line per list'
+        Remove-Item -LiteralPath (Join-Path $env:GCIE_CACHE_DIR 'Hashes.json')
+        $r = Invoke-Program $gcie @($romPaths[0], '-NoPause', '-NoUpdate')
+        Assert (@($r.Out | Where-Object { $_ -match '^Match +: \(no list available\)$' }).Count -eq 1) 'Text output without any list: (no list available)'
+
         # Lists
         $out2 = Join-Path $work 'out2'
         $r = Invoke-Program $gcie @($image, '-ListFiles', 'Json', '-Destination', $out2)
         $list = @(Get-Content -LiteralPath (Join-Path $out2 'FileList.json') -Raw -Encoding UTF8 | ConvertFrom-Json)
-        Assert ($r.ExitCode -eq 0 -and $list.Count -eq 6) '-ListFiles Json: 6 files without -TGCAsFolder'
+        Assert ($r.ExitCode -eq 0 -and $list.Count -eq 11) '-ListFiles Json: 11 files, TGC files and their contents'
+
+        $r = Invoke-Program $gcie @($image, '-ListFiles', 'Json', '-TGCAsFile', '-Destination', $out2)
+        Assert ($r.ExitCode -eq 1) '-ListFiles with -TGCAsFile: rejected'
 
         $r = Invoke-Program $gcie @($image, '-ListFiles', 'Text', '-Destination', $out2)
         Assert ($r.ExitCode -eq 0 -and (Get-Content -LiteralPath (Join-Path $out2 'FileList.txt') -Encoding UTF8)[0] -match '^FileOffset +Size +Path +Name$') '-ListFiles Text: table header'
 
-        $r = Invoke-Program $gcie @($image, '-ListFiles', 'JsonLines', '-TGCAsFolder')
+        $r = Invoke-Program $gcie @($image, '-ListFiles', 'JsonLines')
         $entries = ConvertFrom-JsonLines $r.Out
-        Assert ($r.ExitCode -eq 0 -and $entries.Count -eq 11) '-ListFiles JsonLines -TGCAsFolder: 11 files on stdout'
+        Assert ($r.ExitCode -eq 0 -and $entries.Count -eq 11) '-ListFiles JsonLines: 11 files on stdout, TGC files read as folders'
         Assert (@($entries | Where-Object FullName -eq '/ファイル/日本語.txt').Count -eq 1) '-ListFiles JsonLines: Shift-JIS name decoded'
         Assert (@($entries | Where-Object FullName -eq '/tgc/Nested.TGC/deep.tgc/urazlp_f.n64').Count -eq 1) '-ListFiles JsonLines: nested TGC read'
 
@@ -175,8 +203,22 @@ Add-Type -LiteralPath '$($dll -replace "'", "''")'
 
         # -Extract
         $out3 = Join-Path $work 'out3'
-        $r = Invoke-Program $gcie @($image, '-Extract', 'a\.bin$', '-TGCAsFolder', '-NoPause', '-NoUpdate', '-Destination', $out3)
-        Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $out3 'tgc/zelda.tgc/sub/a.bin'))) '-Extract -TGCAsFolder: folder structure rebuilt'
+        $r = Invoke-Program $gcie @($image, '-Extract', 'a\.bin$', '-NoPause', '-NoUpdate', '-Destination', $out3)
+        Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $out3 'tgc/zelda.tgc/sub/a.bin'))) '-Extract: file inside a TGC extracted, folder structure rebuilt'
+
+        # 'zelda\.tgc' matches the TGC and everything inside of it: only the TGC file is extracted
+        $out6 = Join-Path $work 'out6'
+        $r = Invoke-Program $gcie @($image, '-Extract', 'zelda\.tgc', '-TGCAsFile', '-NoPause', '-NoUpdate', '-Destination', $out6)
+        Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $out6 'tgc/zelda.tgc') -PathType Leaf)) '-Extract -TGCAsFile: TGC file extracted as a file, its contents skipped'
+
+        # The regex matches a TGC and a file inside of it: the TGC is extracted as a file, the file inside is reported as skipped
+        $out7 = Join-Path $work 'out7'
+        $r = Invoke-Program $gcie @($image, '-Extract', 'zelda\.tgc$|zlp_f', '-TGCAsFile', '-NoPause', '-NoUpdate', '-Destination', $out7)
+        Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $out7 'tgc/zelda.tgc') -PathType Leaf) -and
+            @($r.Out | Where-Object { $_ -like '*"/tgc/zelda.tgc" is extracted as a file (-TGCAsFile), so 1 matching file inside of it is not extracted*' }).Count -eq 1) '-Extract -TGCAsFile: skipped file inside the TGC reported'
+
+        $r = Invoke-Program $gcie @($image, '-Extract', 'deep\.tgc$', '-TGCAsFile', '-NoPause', '-NoUpdate', '-Destination', $out6)
+        Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $out6 'tgc/Nested.TGC/deep.tgc') -PathType Leaf)) '-Extract -TGCAsFile: nested TGC file extracted as a file'
 
         $r = Invoke-Program $gcie @($image, '-Extract', 'nothing-matches-this', '-NoPause', '-NoUpdate', '-Destination', $out3)
         Assert ($r.ExitCode -eq 1) '-Extract without a match: exit code 1'
@@ -187,9 +229,9 @@ Add-Type -LiteralPath '$($dll -replace "'", "''")'
         if ($Online) {
             # Only reported: a failure here is no error of the build (rate limits, GitHub down, ...)
             $r = Invoke-Program $gcie @('-UpdateHashes')
-            $hashFile = Join-Path $bin 'HMHashes.json'
+            $hashFile = Join-Path $env:GCIE_CACHE_DIR 'Hashes.json'
             $count = if (Test-Path -LiteralPath $hashFile) { @((Get-Content -LiteralPath $hashFile -Raw -Encoding UTF8 | ConvertFrom-Json).Hashes).Count } else { 0 }
-            Write-Host "INFO  GCIE -UpdateHashes: exit code $($r.ExitCode), $count hashes in HMHashes.json" -ForegroundColor Yellow
+            Write-Host "INFO  GCIE -UpdateHashes: exit code $($r.ExitCode), $count hashes in Hashes.json" -ForegroundColor Yellow
         }
     }
 }

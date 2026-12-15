@@ -35,26 +35,34 @@ Examples for the command line, run in the program folder:
 ./GCIE game.iso -Destination roms                # Extract the supported ROMs to the folder "roms"
 ./GCIE game.iso -ListFiles Text                  # Save a list of all files as FileList.txt
 ./GCIE game.iso -Extract '\.thp$'                # Extract all files matching a regular expression
-./GCIE game.iso -Extract 'zlp_f' -TGCAsFolder    # Extract a file stored inside a TGC file
+./GCIE game.iso -Extract 'zlp_f'                 # Extract a file stored inside a TGC file
 ./GCIE rom.z64                                   # Verify an existing ROM
 ./GCIE game1.iso game2.iso rom.z64               # Process several files
 ```
 This notation works in PowerShell on all platforms and in the shells of Linux and macOS. In the Windows Command Prompt (cmd), use `.\GCIE` or `GCIE` instead, and double quotes instead of single quotes. If the program folder is in the `PATH`, GCIE can be called by name from any folder.
 
-Output is written to the current folder, or to the folder specified with `-Destination`. Existing files are skipped with a warning. To overwrite them, specify `-Force`. Folders are never overwritten, not even with `-Force`. If a folder has the same name as an output file, the file is skipped with a warning. A file with the same name as an output folder is replaced with `-Force`. This is the case, for example, when an already existing TGC file is extracted again with `-TGCAsFolder`.
+Output is written to the current folder, or to the folder specified with `-Destination`. Existing files are skipped with a warning. To overwrite them, specify `-Force`. Folders are never overwritten, not even with `-Force`. If a folder has the same name as an output file, the file is skipped with a warning. A file with the same name as an output folder is replaced with `-Force`. This is the case, for example, when a TGC file that was extracted with `-TGCAsFile` is extracted again without it.
 
-The lists of supported ROMs are downloaded from GitHub and cached for one hour in `HMHashes.json` in the program folder. If GitHub is unavailable, the most recently downloaded lists are used. With `-NoUpdate`, GitHub is not contacted. On Linux and macOS, the program folder must be writable for the cache.
+The lists of supported ROMs are downloaded from GitHub and cached for one hour in `Hashes.json`. If GitHub is unavailable, the most recently downloaded lists are used. With `-NoUpdate`, GitHub is not contacted. The cache is stored in the user profile:
+
+| System | Cache folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\GCIE` |
+| Linux | `$XDG_CACHE_HOME/GCIE`, or `~/.cache/GCIE` if `XDG_CACHE_HOME` is not set |
+| macOS | `~/Library/Caches/GCIE` |
+
+The environment variable `GCIE_CACHE_DIR` sets a different folder, for example for a portable installation.
 
 ## Command line reference
 ```
 GCIE [-FileIn] <file> [<file> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
-GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-TGCAsFolder] [-Force] [-Destination <folder>]
-GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFolder] [-Force] [-Destination <folder>] [-Verbose]
+GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-Force] [-Destination <folder>]
+GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFile] [-Force] [-Destination <folder>] [-Verbose]
 GCIE -UpdateHashes [-Verbose]
 ```
 Each file is handled according to its content:
 - **GameCube disc image or TGC file:** Without `-ListFiles` or `-Extract`, the supported ROMs are extracted and verified.
-- **N64 ROM:** The ROM is verified. The SHA-1 hash, the N64 header and the matching ports and ROM names are displayed. ROMs are recognized by their first bytes, or by the extensions `.z64`, `.v64` and `.n64`. The N64 header is only displayed for ROMs in big-endian byte order (z64).
+- **N64 ROM:** The ROM is verified. The SHA-1 hash, the N64 header and one `Match` line per list that contains the ROM (port, version of the list and ROM name) are displayed. ROMs are recognized by their first bytes, or by the extensions `.z64`, `.v64` and `.n64`. The N64 header is only displayed for ROMs in big-endian byte order (z64).
 - **Any other file:** An error is reported for this file, and GCIE continues with the remaining files.
 
 Parameter names are case-insensitive and may be abbreviated as long as they remain unique (for example `-Dest`). `GCIE -?` displays a short help text.
@@ -62,9 +70,9 @@ Parameter names are case-insensitive and may be abbreviated as long as they rema
 | Parameter | Description |
 |---|---|
 | `-FileIn <file> [<file> ...]` | One or more GameCube disc images (uncompressed GCM/ISO), standalone TGC files or N64 ROMs. The parameter name is optional. Without files, the paths are read from standard input (see [Reading paths from standard input](#reading-paths-from-standard-input)). If GCIE is started without any parameters, it prompts for a file. |
-| `-Extract <regex>` | Extracts all files whose full path matches the regular expression (case-insensitive). The folder structure of the image is recreated in the output folder. Accepts a single image only. |
-| `-ListFiles <Text\|Json\|JsonLines>` | Lists all files in the image instead of extracting them. `Text` and `Json` save the list as `FileList.txt` or `FileList.json` in the output folder. `JsonLines` writes one JSON object per file to standard output (see [Processing the output](#processing-the-output)). Accepts a single image only. |
-| `-TGCAsFolder` | Treats TGC files as folders and reads their file systems recursively. When extracting, a folder with the contents of the TGC file is created instead of the file itself. Without this switch, TGC files are treated as regular files. The default extraction always reads TGC files, as the ROMs are stored in them. |
+| `-Extract <regex>` | Extracts all files whose full path matches the regular expression (case-insensitive). The folder structure of the image is recreated in the output folder. The contents of a TGC file are written to a folder with the name of the TGC file. Accepts a single image only. |
+| `-ListFiles <Text\|Json\|JsonLines>` | Lists all files in the image instead of extracting them, including TGC files and their contents. `Text` and `Json` save the list as `FileList.txt` or `FileList.json` in the output folder. `JsonLines` writes one JSON object per file to standard output (see [Processing the output](#processing-the-output)). Accepts a single image only. |
+| `-TGCAsFile` | Extracts matching TGC files as files instead of skipping them. Their contents are not extracted. Without this switch, a matching TGC file is skipped and only its contents are matched. TGC files are always read, including nested ones. Only available with `-Extract`. |
 | `-Force` | Overwrites existing files. Folders are never overwritten (see [Usage](#usage)). |
 | `-Destination <folder>` | Output folder for extracted files and file lists. Default: the current folder. The folder is created if it does not exist. |
 | `-NoPause` | Exits without waiting for a key press. Intended for automation. |
@@ -100,7 +108,7 @@ With `-ListFiles JsonLines` and `-JsonLines`, standard output contains data only
 
 Example in PowerShell:
 ```powershell
-$files = ./GCIE game.iso -ListFiles JsonLines -TGCAsFolder | ConvertFrom-Json
+$files = ./GCIE game.iso -ListFiles JsonLines | ConvertFrom-Json
 $files | Where-Object Size -gt 1MB | Sort-Object Size
 ```
 

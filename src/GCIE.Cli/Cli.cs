@@ -317,15 +317,23 @@ namespace GCIE.Cli
         /// <summary>Formats the result of a ROM check like the objects of the PowerShell version (Format-List).</summary>
         public static string FormatResult(RomCheckResult result)
         {
-            return FormatList(new[]
+            List<KeyValuePair<string, string>> items = new List<KeyValuePair<string, string>>
             {
                 new KeyValuePair<string, string>("Name", result.Name),
                 new KeyValuePair<string, string>("Path", result.Path),
                 new KeyValuePair<string, string>("SHA1", result.SHA1),
                 new KeyValuePair<string, string>("N64_Header", result.N64_Header?.ToString()),
-                new KeyValuePair<string, string>("HM_Game", result.HM_Game),
-                new KeyValuePair<string, string>("HM_Type", result.HM_Type),
-            });
+            };
+            // One line per list that contains the ROM, so the port, the version of its list and the name stay together
+            if (result.Matches.Length > 0)
+            {
+                items.AddRange(result.Matches.Select(m => new KeyValuePair<string, string>("Match", m.ToString())));
+            }
+            else
+            {
+                items.Add(new KeyValuePair<string, string>("Match", result.ListAvailable ? "(not in any list)" : "(no list available)"));
+            }
+            return FormatList(items);
         }
 
         /// <summary>
@@ -368,7 +376,5 @@ namespace GCIE.Cli
             return paths;
         }
 
-        /// <summary>Folder of the program (for the cache files). A single-file build has no assembly location, but a base directory.</summary>
-        public static string ProgramDirectory => AppDomain.CurrentDomain.BaseDirectory;
     }
 }
