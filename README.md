@@ -130,7 +130,7 @@ Import-Module ./GCIE
 | `Test-N64Rom` | Verifies N64 ROMs against the lists of supported ROMs. |
 | `Update-N64RomList` | Updates the cached lists of supported ROMs. |
 
-Paths are resolved relative to the current PowerShell location. The cmdlets accept files from the pipeline, for example from `Get-ChildItem`. Examples:
+Paths are resolved relative to the current PowerShell location. The cmdlets accept files from the pipeline, for example from `Get-ChildItem`. `Get-Help` shows a description and examples for every cmdlet (for example `Get-Help Get-GCFile -Full`). The same help is available in the folder [docs/GCIE](docs/GCIE). Examples:
 ```powershell
 Get-GCFile game.iso -Filter '*.thp' | Export-GCFile -Destination videos
 Export-GCN64Rom game.iso -Destination roms | Test-N64Rom
@@ -141,7 +141,7 @@ The folder `examples` in the archive contains complete scripts: extracting and v
 The classes on which the cmdlets are based (for example `[GC.Disc]` and `[N64.RomHeader]`) can also be used directly. Note that .NET methods resolve relative paths against the working directory of the process, not against the current PowerShell location, so pass full paths there.
 
 ## Building from source
-Requirements: PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/download). All archives can be built on any platform. However, the Linux and macOS archives should be built on Linux or macOS, as Windows cannot mark the program as executable.
+Requirements: PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/download). The PowerShell archive also requires the module `Microsoft.PowerShell.PlatyPS` 1.0 or later, which converts the help in `docs/GCIE` for `Get-Help` (`Install-PSResource Microsoft.PowerShell.PlatyPS`). All archives can be built on any platform. However, the Linux and macOS archives should be built on Linux or macOS, as Windows cannot mark the program as executable.
 ```
 ./build.ps1
 ```

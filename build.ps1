@@ -3,7 +3,8 @@
 Builds the C# version of GCIE for all platforms and packs the release archives.
 
 .DESCRIPTION
-Needs PowerShell 7 and the .NET 10 SDK. Works the same locally and in GitHub Actions (see .github/workflows/build.yml).
+Needs PowerShell 7 and the .NET 10 SDK. The PowerShell archive also needs Microsoft.PowerShell.PlatyPS 1.0 or newer for the
+help of the module (Install-PSResource Microsoft.PowerShell.PlatyPS). Works the same locally and in GitHub Actions (see .github/workflows/build.yml).
 All platforms can be built on any system: .NET Framework 4.8 is built with the reference assemblies from NuGet.
 The archives for Linux and macOS should be built on Linux or macOS, though: on Windows the files can't be marked as executable.
 
@@ -154,6 +155,18 @@ if ('PowerShell' -in $Variant) {
     Get-ChildItem -LiteralPath $module -File | Where-Object Name -NE 'GCIE.Core.dll' | Remove-Item
     $source = Join-Path $PSScriptRoot 'src/GCIE.Core/PowerShell'
     Copy-Item -LiteralPath (Join-Path $source 'GCIE.Format.ps1xml') -Destination $module
+    # Help for Get-Help: converted from the Markdown files in docs/GCIE with platyPS. Get-Help looks for it in a folder
+    # named after the UI culture and falls back to en-US.
+    if (-not (Get-Module -ListAvailable Microsoft.PowerShell.PlatyPS | Where-Object Version -GE ([version]'1.0'))) {
+        throw 'The PowerShell archive needs Microsoft.PowerShell.PlatyPS 1.0 or newer to build the help. Install it with: Install-PSResource Microsoft.PowerShell.PlatyPS'
+    }
+    Import-Module Microsoft.PowerShell.PlatyPS -MinimumVersion 1.0
+    $helpSource = Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'docs/GCIE') -Filter '*.md' | Where-Object Name -NE 'GCIE.md'
+    $helpTemp = Join-Path $stage 'help'
+    [void](Export-MamlCommandHelp -CommandHelp ($helpSource | Import-MarkdownCommandHelp) -OutputFolder $helpTemp -Force)
+    $helpFolder = Join-Path $module 'en-US'
+    [void](New-Item -ItemType Directory -Path $helpFolder)
+    Copy-Item -LiteralPath (Join-Path $helpTemp 'GCIE/GCIE.Core.dll-Help.xml') -Destination $helpFolder
     # The manifest gets the version of the build
     $manifest = [System.IO.File]::ReadAllText((Join-Path $source 'GCIE.psd1'))
     $manifest = $manifest -replace "ModuleVersion(\s*)= '0\.0\.0'", "ModuleVersion`$1= '$version'"

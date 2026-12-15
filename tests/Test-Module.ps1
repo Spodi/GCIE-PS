@@ -86,6 +86,13 @@ try {
 
     Assert ($null -ne (Get-FormatData -TypeName GC.FileEntry)) 'Format data loaded'
 
+    # Help: every cmdlet has a written synopsis (without a help file, Get-Help only shows the syntax there) and examples
+    foreach ($command in $module.ExportedCmdlets.Keys) {
+        $help = Get-Help $command
+        $exampleCount = @($help.Examples.Example).Count
+        Assert ($help.Synopsis -notmatch '^\s*\S+\s+\[' -and $help.Synopsis.Length -gt 10 -and $exampleCount -ge 1) "Get-Help $($command): synopsis and $exampleCount example(s)"
+    }
+
     # --- Examples ---
     $r = @(& (Join-Path $examples 'Export-Roms.ps1') $image -Destination (Join-Path $WorkFolder 'ex-roms') -NoUpdate -WarningAction SilentlyContinue)
     Assert ($r.Count -eq 3) 'Example Export-Roms.ps1'
