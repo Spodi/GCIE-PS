@@ -31,12 +31,16 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
-  version:
+  build:
+    # Linux: here the archives for Linux and macOS get their executable flags (see build.ps1)
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
       - id: version
         name: Determine the version
         shell: pwsh
@@ -51,64 +55,57 @@ jobs:
           if ($version -notmatch '^\d{1,5}(\.\d{1,5}){2,3}$') {
               throw "Invalid version '$version'."
           }
-          Write-Host "GCIE $version"
           "version=$version" >> $env:GITHUB_OUTPUT
-
-  build:
-    needs: version
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - variant: Windows
-            archive: win.zip
-          - variant: SelfContained
-            rid: linux-x64
-            archive: linux-x64.tar.gz
-          - variant: SelfContained
-            rid: linux-arm64
-            archive: linux-arm64.tar.gz
-          - variant: SelfContained
-            rid: osx-x64
-            archive: osx-x64.tar.gz
-          - variant: SelfContained
-            rid: osx-arm64
-            archive: osx-arm64.tar.gz
-          - variant: Portable
-            archive: portable-net10.tar.gz
-          - variant: PowerShell
-            archive: PowerShell.zip
-    # Linux: here the archives for Linux and macOS get their executable flags (see build.ps1)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-dotnet@v5
-        with:
-          dotnet-version: '10.0.x'
       # Converts the help of the PowerShell module (docs/GCIE) for Get-Help. A fixed version, so a new release can't change the build unnoticed.
       - name: Install platyPS
-        if: matrix.variant == 'PowerShell'
         shell: pwsh
         run: Install-PSResource Microsoft.PowerShell.PlatyPS -Version 1.0.4 -TrustRepository
-      - name: Build ${{ matrix.archive }}
+      - name: Build
         shell: pwsh
         env:
-          VERSION: ${{ needs.version.outputs.version }}
-          VARIANT: ${{ matrix.variant }}
-          RID: ${{ matrix.rid }}
-        run: |
-          $arguments = @{ Variant = $env:VARIANT; Version = $env:VERSION }
-          if ($env:RID) { $arguments.RuntimeIdentifier = $env:RID }
-          ./build.ps1 @arguments
-      # One file per artifact, not packed into another zip. The artifact is named like the file.
+          VERSION: ${{ steps.version.outputs.version }}
+        run: ./build.ps1 -Version $env:VERSION
+      # One artifact per archive, not packed into another zip, named like the file. With archive: false, upload-artifact
+      # takes a single file only, so there is one step per archive. All archives are built in one job above, as one job
+      # per archive takes twice the runner time (every job sets up .NET and compiles again).
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/GCIE-${{ needs.version.outputs.version }}-${{ matrix.archive }}
+          path: dist/GCIE-${{ steps.version.outputs.version }}-win.zip
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/GCIE-${{ steps.version.outputs.version }}-linux-x64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/GCIE-${{ steps.version.outputs.version }}-linux-arm64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/GCIE-${{ steps.version.outputs.version }}-osx-x64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/GCIE-${{ steps.version.outputs.version }}-osx-arm64.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/GCIE-${{ steps.version.outputs.version }}-portable-net10.tar.gz
+          archive: false
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/GCIE-${{ steps.version.outputs.version }}-PowerShell.zip
           archive: false
           if-no-files-found: error
 
   test:
-    needs: [version, build]
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -142,7 +139,7 @@ jobs:
       # skip-decompress: download-artifact unpacks every file it takes for a zip, also the zip archives of GCIE themselves
       - uses: actions/download-artifact@v8
         with:
-          name: GCIE-${{ needs.version.outputs.version }}-${{ matrix.archive }}
+          name: GCIE-${{ needs.build.outputs.version }}-${{ matrix.archive }}
           path: dist
           skip-decompress: true
       - name: Test ${{ matrix.archive }}
