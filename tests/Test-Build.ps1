@@ -10,7 +10,7 @@ Needs PowerShell 7. Used by .github/workflows/build.yml, but works locally, too.
 Exit code: 0 if all checks passed, 1 otherwise.
 
 .EXAMPLE
-./tests/Test-Build.ps1 ./dist/GCIE-26.12.14-linux-x64.tar.gz
+./tests/Test-Build.ps1 ./dist/GCIE-26.12.14-linux-x64.tar.xz
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
@@ -69,7 +69,7 @@ try {
         Expand-Archive -LiteralPath $Archive -DestinationPath $unpacked
     }
     else {
-        & tar -xzf $Archive -C $unpacked
+        & tar -xf $Archive -C $unpacked
         if ($LASTEXITCODE -ne 0) { throw "tar failed with exit code $LASTEXITCODE." }
     }
     $bin = @(Get-ChildItem -LiteralPath $unpacked -Directory)[0].FullName

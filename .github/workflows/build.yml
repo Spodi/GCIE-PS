@@ -75,27 +75,27 @@ jobs:
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/GCIE-${{ steps.version.outputs.version }}-linux-x64.tar.gz
+          path: dist/GCIE-${{ steps.version.outputs.version }}-linux-x64.tar.xz
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/GCIE-${{ steps.version.outputs.version }}-linux-arm64.tar.gz
+          path: dist/GCIE-${{ steps.version.outputs.version }}-linux-arm64.tar.xz
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/GCIE-${{ steps.version.outputs.version }}-osx-x64.tar.gz
+          path: dist/GCIE-${{ steps.version.outputs.version }}-osx-x64.tar.xz
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/GCIE-${{ steps.version.outputs.version }}-osx-arm64.tar.gz
+          path: dist/GCIE-${{ steps.version.outputs.version }}-osx-arm64.tar.xz
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/GCIE-${{ steps.version.outputs.version }}-portable-net10.tar.gz
+          path: dist/GCIE-${{ steps.version.outputs.version }}-portable-net10.tar.xz
           archive: false
           if-no-files-found: error
       - uses: actions/upload-artifact@v7
@@ -113,13 +113,13 @@ jobs:
           - os: windows-latest
             archive: win.zip
           - os: ubuntu-latest
-            archive: linux-x64.tar.gz
+            archive: linux-x64.tar.xz
           - os: ubuntu-24.04-arm
-            archive: linux-arm64.tar.gz
+            archive: linux-arm64.tar.xz
           - os: macos-latest
-            archive: osx-arm64.tar.gz
+            archive: osx-arm64.tar.xz
           - os: ubuntu-latest
-            archive: portable-net10.tar.gz
+            archive: portable-net10.tar.xz
           # GCIE.Core.dll: on Windows in Windows PowerShell 5.1 and PowerShell 7, on Linux in PowerShell 7
           - os: windows-latest
             archive: PowerShell.zip

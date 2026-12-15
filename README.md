@@ -11,9 +11,9 @@ The archives are available on the [releases page](https://github.com/Spodi/GCIE/
 | System | Archive | Requirements |
 |---|---|---|
 | Windows 10 and 11 | `GCIE-<version>-win.zip` | None (.NET Framework 4.8 is part of Windows) |
-| Linux (x64, Arm64) | `GCIE-<version>-linux-x64.tar.gz`<br>`GCIE-<version>-linux-arm64.tar.gz` | None (.NET is included) |
-| macOS (Intel, Apple silicon) | `GCIE-<version>-osx-x64.tar.gz`<br>`GCIE-<version>-osx-arm64.tar.gz` | None (.NET is included) |
-| Any | `GCIE-<version>-portable-net10.tar.gz` | [.NET Runtime](https://dotnet.microsoft.com/download) 10 or later |
+| Linux (x64, Arm64) | `GCIE-<version>-linux-x64.tar.xz`<br>`GCIE-<version>-linux-arm64.tar.xz` | None (.NET is included) |
+| macOS (Intel, Apple silicon) | `GCIE-<version>-osx-x64.tar.xz`<br>`GCIE-<version>-osx-arm64.tar.xz` | None (.NET is included) |
+| Any | `GCIE-<version>-portable-net10.tar.xz` | [.NET Runtime](https://dotnet.microsoft.com/download) 10 or later |
 | PowerShell | `GCIE-<version>-PowerShell.zip` | Windows PowerShell 5.1 or PowerShell 7 |
 
 The portable archive is considerably smaller, but requires an installed .NET Runtime. GCIE is started with the included script (`./GCIE`) or with `dotnet GCIE.dll`.
@@ -152,7 +152,7 @@ Requirements: PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/do
 ```
 The archives are written to `dist/`. `tests/Test-Build.ps1` tests an archive on the current platform (requires Python 3):
 ```
-./tests/Test-Build.ps1 ./dist/GCIE-<version>-linux-x64.tar.gz
+./tests/Test-Build.ps1 ./dist/GCIE-<version>-linux-x64.tar.xz
 ```
 The version is taken from `src/Directory.Build.props` and can be overridden with `-Version` (for example `./build.ps1 -Version 26.12.15`).
 
