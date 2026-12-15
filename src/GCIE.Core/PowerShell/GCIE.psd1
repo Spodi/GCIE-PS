@@ -1,4 +1,5 @@
-# Module manifest of the PowerShell module GCIE. build.ps1 sets ModuleVersion to the version from src/Directory.Build.props.
+# Module manifest of the PowerShell module GCIE. build.ps1 sets ModuleVersion to the version of the build (-Version, or the
+# version from src/Directory.Build.props).
 @{
     RootModule           = 'GCIE.Core.dll'
     ModuleVersion        = '0.0.0'

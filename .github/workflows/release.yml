@@ -1,0 +1,65 @@
+# Creates a draft release for a tag cs-YY.MM.DD (or cs-YY.MM.DD.N for a second release on the same day): builds and
+# tests all archives with the version of the tag (build.yml) and attaches them to the draft together with SHA256SUMS.txt.
+# The draft is published by hand on GitHub. Tags of the PowerShell version (ps-*) don't start this workflow.
+name: Release
+
+on:
+  push:
+    tags: ['cs-*']
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - id: version
+        name: Version from the tag
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ($env:TAG -notmatch '^cs-(\d{2}\.\d{2}\.\d{2}(\.\d{1,5})?)$') {
+              throw "The tag '$env:TAG' doesn't have the form cs-YY.MM.DD or cs-YY.MM.DD.N."
+          }
+          "version=$($Matches[1])" >> $env:GITHUB_OUTPUT
+
+  build:
+    needs: tag
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
+
+  release:
+    needs: [tag, build]
+    runs-on: ubuntu-latest
+    permissions:
+      # Creating a release needs write access to the repository
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: GCIE-${{ needs.tag.outputs.version }}-*
+          path: dist
+          merge-multiple: true
+          skip-decompress: true
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.tag.outputs.version }}
+        run: |
+          $archives = @(Get-ChildItem dist -File | Sort-Object Name)
+          if ($archives.Count -ne 7) {
+              throw "Expected 7 archives, found $($archives.Count): $($archives.Name -join ', ')"
+          }
+          # Hashes in the format of sha256sum (can be checked with "sha256sum -c SHA256SUMS.txt")
+          $sums = $archives | ForEach-Object { (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $_.Name }
+          [System.IO.File]::WriteAllText("$PWD/dist/SHA256SUMS.txt", ($sums -join "`n") + "`n", [System.Text.UTF8Encoding]::new($false))
+          gh release create $env:TAG --draft --verify-tag --title "GCIE $env:VERSION" --generate-notes @($archives.FullName) dist/SHA256SUMS.txt
+          if ($LASTEXITCODE -ne 0) { throw "gh failed with exit code $LASTEXITCODE." }

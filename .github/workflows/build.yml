@@ -1,16 +1,27 @@
 # Builds the C# version of GCIE for all platforms (build.ps1) and tests the archives on Windows, Linux and macOS
-# (tests/Test-Build.ps1). The archives are kept as artifact "GCIE" of the run.
+# (tests/Test-Build.ps1). Every archive is kept as an artifact of its own, named like the file (GCIE-<version>-<variant>).
+# Also called by release.yml with the version of the tag.
 name: Build
 
 on:
   push:
+    # Branches only: without this, tags would start the workflow, too (path filters don't apply to tags)
+    branches: ['**']
     paths:
       - 'src/**'
       - 'tests/**'
+      - 'docs/GCIE/**'
       - 'build.ps1'
       - '.github/workflows/build.yml'
   pull_request:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Version of the build (YY.MM.DD or YY.MM.DD.N). Default: the version in src/Directory.Build.props.'
+        type: string
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -20,7 +31,53 @@ env:
   DOTNET_NOLOGO: '1'
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: version
+        name: Determine the version
+        shell: pwsh
+        env:
+          # Passed as a variable, not inserted into the script, so the input can't change the script
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $version = $env:INPUT_VERSION
+          if (-not $version) {
+              $version = ([xml](Get-Content -Raw src/Directory.Build.props)).Project.PropertyGroup.Version
+          }
+          if ($version -notmatch '^\d{1,5}(\.\d{1,5}){2,3}$') {
+              throw "Invalid version '$version'."
+          }
+          Write-Host "GCIE $version"
+          "version=$version" >> $env:GITHUB_OUTPUT
+
   build:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: Windows
+            archive: win.zip
+          - variant: SelfContained
+            rid: linux-x64
+            archive: linux-x64.tar.gz
+          - variant: SelfContained
+            rid: linux-arm64
+            archive: linux-arm64.tar.gz
+          - variant: SelfContained
+            rid: osx-x64
+            archive: osx-x64.tar.gz
+          - variant: SelfContained
+            rid: osx-arm64
+            archive: osx-arm64.tar.gz
+          - variant: Portable
+            archive: portable-net10.tar.gz
+          - variant: PowerShell
+            archive: PowerShell.zip
     # Linux: here the archives for Linux and macOS get their executable flags (see build.ps1)
     runs-on: ubuntu-latest
     steps:
@@ -30,19 +87,28 @@ jobs:
           dotnet-version: '10.0.x'
       # Converts the help of the PowerShell module (docs/GCIE) for Get-Help. A fixed version, so a new release can't change the build unnoticed.
       - name: Install platyPS
+        if: matrix.variant == 'PowerShell'
         shell: pwsh
         run: Install-PSResource Microsoft.PowerShell.PlatyPS -Version 1.0.4 -TrustRepository
-      - name: Build
+      - name: Build ${{ matrix.archive }}
         shell: pwsh
-        run: ./build.ps1
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          VARIANT: ${{ matrix.variant }}
+          RID: ${{ matrix.rid }}
+        run: |
+          $arguments = @{ Variant = $env:VARIANT; Version = $env:VERSION }
+          if ($env:RID) { $arguments.RuntimeIdentifier = $env:RID }
+          ./build.ps1 @arguments
+      # One file per artifact, not packed into another zip. The artifact is named like the file.
       - uses: actions/upload-artifact@v7
         with:
-          name: GCIE
-          path: dist/
+          path: dist/GCIE-${{ needs.version.outputs.version }}-${{ matrix.archive }}
+          archive: false
           if-no-files-found: error
 
   test:
-    needs: build
+    needs: [version, build]
     strategy:
       fail-fast: false
       matrix:
@@ -73,10 +139,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.x'
+      # skip-decompress: download-artifact unpacks every file it takes for a zip, also the zip archives of GCIE themselves
       - uses: actions/download-artifact@v8
         with:
-          name: GCIE
+          name: GCIE-${{ needs.version.outputs.version }}-${{ matrix.archive }}
           path: dist
+          skip-decompress: true
       - name: Test ${{ matrix.archive }}
         shell: pwsh
         run: ./tests/Test-Build.ps1 -Archive (Get-Item dist/GCIE-*-${{ matrix.archive }}).FullName -Online

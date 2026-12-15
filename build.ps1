@@ -23,6 +23,11 @@ Builds everything.
 .EXAMPLE
 ./build.ps1 -Variant SelfContained -RuntimeIdentifier linux-x64
 Only builds the self-contained version for 64-bit Linux.
+
+.EXAMPLE
+./build.ps1 -Version 26.12.15.1
+Builds everything with another version than the one in src/Directory.Build.props (the release workflow passes the
+version of the tag this way).
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
@@ -34,7 +39,10 @@ param (
     [string[]] $RuntimeIdentifier = @('linux-x64', 'linux-arm64', 'osx-x64', 'osx-arm64'),
     [string] $Configuration = 'Release',
     # Folder for the archives. It is emptied first.
-    [string] $OutputPath = (Join-Path $PSScriptRoot 'dist')
+    [string] $OutputPath = (Join-Path $PSScriptRoot 'dist'),
+    # Version of the programs, the module and the archive names. Default: the version in src/Directory.Build.props.
+    # Three or four numbers (YY.MM.DD or YY.MM.DD.N), as .NET and PowerShell need a valid System.Version.
+    [string] $Version
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,7 +70,7 @@ function Invoke-DotNet {
 # Publishes the program (or builds the library) into a folder and adds the documents.
 function Publish-Project {
     param([string] $Project, [string] $Folder, [string[]] $Arguments, [string] $Command = 'publish')
-    Invoke-DotNet (@($Command, $Project, '-c', $Configuration, '-o', $Folder, '-p:ContinuousIntegrationBuild=true', '--nologo') + $Arguments)
+    Invoke-DotNet (@($Command, $Project, '-c', $Configuration, '-o', $Folder, "-p:Version=$version", '-p:ContinuousIntegrationBuild=true', '--nologo') + $Arguments)
     # Debug symbols, the XML documentation and dependency lists of the library are not needed
     Get-ChildItem -LiteralPath $Folder -File | Where-Object { $_.Extension -in '.pdb', '.xml' -or $_.Name -eq 'GCIE.Core.deps.json' } | Remove-Item
     Copy-Item -LiteralPath $docs -Destination $Folder
@@ -97,9 +105,18 @@ function Set-Executable {
     if ($LASTEXITCODE -ne 0) { throw "chmod failed with exit code $LASTEXITCODE." }
 }
 
-# Version from src/Directory.Build.props
-$version = (& dotnet msbuild (Join-Path $PSScriptRoot 'src/GCIE.Core/GCIE.Core.csproj') -getProperty:Version -nologo).Trim()
-if ($LASTEXITCODE -ne 0 -or !$version) { throw 'Could not read the version from src/Directory.Build.props.' }
+if ($Version) {
+    $version = $Version
+}
+else {
+    # Version from src/Directory.Build.props
+    $version = (& dotnet msbuild $library -getProperty:Version -nologo).Trim()
+    if ($LASTEXITCODE -ne 0 -or !$version) { throw 'Could not read the version from src/Directory.Build.props.' }
+}
+# Each part must fit into an assembly version (at most 65534)
+if ($version -notmatch '^\d{1,5}(\.\d{1,5}){2,3}$' -or ($version.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
+    throw "Invalid version '$version': expected three or four numbers, for example 26.12.15 or 26.12.15.1."
+}
 Write-Host "GCIE $version" -ForegroundColor Cyan
 
 if (Test-Path -LiteralPath $OutputPath) {
@@ -151,7 +168,7 @@ if ('PowerShell' -in $Variant) {
     $folder = Join-Path $stage 'powershell'
     $module = Join-Path $folder 'GCIE'
     # netstandard2.0: the same DLL for Windows PowerShell 5.1 (.NET Framework) and PowerShell 7 (.NET) on every platform
-    Invoke-DotNet @('build', $library, '-c', $Configuration, '-o', $module, '-p:ContinuousIntegrationBuild=true', '--nologo')
+    Invoke-DotNet @('build', $library, '-c', $Configuration, '-o', $module, "-p:Version=$version", '-p:ContinuousIntegrationBuild=true', '--nologo')
     # GCIE.Core.xml: documentation comments for IntelliSense, for programs that reference the library (docs/Library.md)
     Get-ChildItem -LiteralPath $module -File | Where-Object Name -NotIn 'GCIE.Core.dll', 'GCIE.Core.xml' | Remove-Item
     $source = Join-Path $PSScriptRoot 'src/GCIE.Core/PowerShell'

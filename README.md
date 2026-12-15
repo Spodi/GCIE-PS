@@ -154,7 +154,9 @@ The archives are written to `dist/`. `tests/Test-Build.ps1` tests an archive on 
 ```
 ./tests/Test-Build.ps1 ./dist/GCIE-<version>-linux-x64.tar.gz
 ```
-Every change is built by GitHub Actions, and the archives are tested on Windows, Linux and macOS.
+The version is taken from `src/Directory.Build.props` and can be overridden with `-Version` (for example `./build.ps1 -Version 26.12.15`).
+
+Every change is built by GitHub Actions, and the archives are tested on Windows, Linux and macOS. Releases are created by pushing a tag of the form `cs-YY.MM.DD`, or `cs-YY.MM.DD.N` for a further release on the same day. The workflow builds and tests all archives with this version and attaches them to a draft release, which is then published manually. Tags of the PowerShell version start with `ps-`.
 
 ## PowerShell version
 GCIE was originally developed as a PowerShell script (GCIE-PS), which remains available in the following branches:
