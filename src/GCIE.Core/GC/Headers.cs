@@ -181,7 +181,7 @@ namespace GC
             {
                 throw new InvalidDataException("This doesn't seem to be a TGC file, or its endianness is wrong." + Environment.NewLine
                     + "If you are sure this is a valid file, it is probably missing a TGC header." + Environment.NewLine
-                    + "Please report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE-PS/issues ." + Environment.NewLine
+                    + "Please report the name of the ROM this is from and its hash here: https://github.com/Spodi/GCIE/issues ." + Environment.NewLine
                     + "Do NOT send or link the file/ROM!");
             }
             return new TGCHeader(buffer) { OwnOffset = fileOffset };

@@ -6,7 +6,7 @@ The extracted ROMs are verified against the lists of supported ROMs of Ship of H
 GCIE detects the type of each file from its content. The file extension is not relevant. Compressed image formats (GCZ, CISO, WIA, RVZ) are not supported and must first be converted to ISO with Dolphin.
 
 ## Download
-The archives are available on the [releases page](https://github.com/Spodi/GCIE-PS/releases).
+The archives are available on the [releases page](https://github.com/Spodi/GCIE/releases).
 
 | System | Archive | Requirements |
 |---|---|---|

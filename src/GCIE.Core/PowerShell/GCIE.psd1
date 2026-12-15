@@ -24,8 +24,8 @@
     PrivateData          = @{
         PSData = @{
             Tags       = @('GameCube', 'N64', 'TGC', 'ISO', 'ROM')
-            LicenseUri = 'https://github.com/Spodi/GCIE-PS/blob/main/LICENSE'
-            ProjectUri = 'https://github.com/Spodi/GCIE-PS'
+            LicenseUri = 'https://github.com/Spodi/GCIE/blob/main/LICENSE'
+            ProjectUri = 'https://github.com/Spodi/GCIE'
         }
     }
 }

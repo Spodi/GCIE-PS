@@ -66,7 +66,7 @@ This cmdlet returns no output.
 
 ## NOTES
 
-Part of GCIE, the GameCube Image Extractor: https://github.com/Spodi/GCIE-PS
+Part of GCIE, the GameCube Image Extractor: https://github.com/Spodi/GCIE
 
 ## RELATED LINKS
 

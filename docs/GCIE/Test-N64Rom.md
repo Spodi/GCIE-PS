@@ -160,7 +160,7 @@ Name, folder, SHA-1 hash, N64 header and the matching lists of one ROM.
 
 ## NOTES
 
-Part of GCIE, the GameCube Image Extractor: https://github.com/Spodi/GCIE-PS
+Part of GCIE, the GameCube Image Extractor: https://github.com/Spodi/GCIE
 
 ## RELATED LINKS
 
