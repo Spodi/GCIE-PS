@@ -32,20 +32,6 @@ Usage:
 
 Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at least one file was processed.";
 
-        // File names (inside the image) of the ROMs that are extracted by default -> name of the extracted file.
-        // Names ignore case, like the hashtable keys in the PowerShell version.
-        private static readonly Dictionary<string, string> KnownRoms = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            { "zlp_f.n64", "TLoZ-OoT-GC-EU.z64" },           // Ocarina of Time EU
-            { "urazlp_f.n64", "TLoZ-OoT-MQ-GC-EU.z64" },     // Ocarina of Time - Master Quest EU
-            { "zle_f.n64", "TLoZ-OoT-GC-US.z64" },           // Ocarina of Time US
-            { "urazle_f.n64", "TLoZ-OoT-MQ-GC-US.z64" },     // Ocarina of Time - Master Quest US
-            { "zlj_f.n64", "TLoZ-OoT-GC-JP.z64" },           // Ocarina of Time JP
-            { "urazlj_f.n64", "TLoZ-OoT-MQ-GC-JP.z64" },     // Ocarina of Time - Master Quest JP
-            { "120903_zelda.n64", "TLoZ-OoT-GC-CE-JP.z64" }, // Ocarina of Time Collector's Edition JP
-            { "zelda2e.n64", "TLoZ-MM-GC-US.z64" },          // Majora's Mask US
-        };
-
         // Without a known first-bytes pattern a file still counts as N64 ROM if it has one of these extensions
         private static readonly string[] RomExtensions = { ".z64", ".v64", ".n64" };
 
@@ -66,8 +52,8 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
         private static bool imageError;
         private static bool imageWritten;
 
-        // Files that are in the way of a folder (see ExportEntry). Each one is only reported once.
-        private static readonly HashSet<string> BlockingFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Writes the files below the output folder (one per run, so each blocking file is only reported once)
+        private static FileExporter exporter;
         private static HashCheck hashCheck;
 
         private static int Main(string[] args)
@@ -426,7 +412,8 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                     bool found = false;
                     foreach (FileEntry entry in list)
                     {
-                        if (KnownRoms.TryGetValue(entry.Name, out string romName))
+                        string romName = KnownRoms.GetOutputName(entry.Name);
+                        if (romName != null)
                         {
                             found = true;
                             AddExtractedFile(ExportEntry(entry, romName, outDir, stream));
@@ -618,7 +605,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
             {
                 foreach (FileEntry entry in selected)
                 {
-                    AddExtractedFile(ExportEntry(entry, GetOutputRelativePath(entry), outDir, stream));
+                    AddExtractedFile(ExportEntry(entry, null, outDir, stream));
                 }
             }
             else
@@ -660,97 +647,19 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
         }
 
         /// <summary>
-        /// Builds the path of an entry relative to the output folder: the folder structure of the image, with the extension
-        /// .n64 changed to .z64. Files inside a .tgc go into a folder named like the .tgc (including its extension).
-        /// </summary>
-        private static string GetOutputRelativePath(FSEntry entry)
-        {
-            string leaf = entry.Name;
-            if (string.Equals(Path.GetExtension(leaf), ".n64", StringComparison.OrdinalIgnoreCase))
-            {
-                leaf = Path.ChangeExtension(leaf, ".z64");
-            }
-            string dir = entry.RelativePath.Trim('/');
-            FSEntry parentFile = entry.GetParentFile();
-            if (parentFile != null)
-            {
-                string tgcDir = GetOutputRelativePath(parentFile);
-                dir = dir.Length > 0 ? tgcDir + "/" + dir : tgcDir;
-            }
-            return dir.Length > 0 ? dir + "/" + leaf : leaf;
-        }
-
-        /// <summary>
-        /// Returns the first part of directory below root that exists as a file instead of a folder, or null.
-        /// Example: a .tgc was extracted as a file before (-TGCAsFile) and is now extracted as a folder.
-        /// </summary>
-        private static string GetBlockingFile(string root, string directory)
-        {
-            // Fast path: the folder already exists (true for almost every file after the first one in a folder)
-            if (Directory.Exists(directory))
-            {
-                return null;
-            }
-            string path = root;
-            foreach (string part in directory.Substring(root.Length).Split(new[] { '\\', '/' }, StringSplitOptions.RemoveEmptyEntries))
-            {
-                path = Path.Combine(path, part);
-                if (File.Exists(path))
-                {
-                    return path;
-                }
-                // Nothing below a missing folder can exist
-                if (!Directory.Exists(path))
-                {
-                    return null;
-                }
-            }
-            return null;
-        }
-
-        /// <summary>
-        /// Extracts one file from the (already open) image below outDir. Without -Force it never overwrites: warns and returns null instead.
-        /// Any other error is reported too, but does not stop the program, so the remaining files still get extracted.
+        /// Extracts one file from the (already open) image below outDir (see FileExporter: existing files are skipped with a
+        /// warning unless -Force is given). Any other error is reported, but does not stop the program, so the remaining
+        /// files still get extracted. relativePath null: the folder structure of the image.
         /// </summary>
         private static FileInfo ExportEntry(FileEntry entry, string relativePath, string outDir, Stream stream)
         {
+            if (exporter == null || exporter.Destination != Path.GetFullPath(outDir))
+            {
+                exporter = new FileExporter(outDir, force, Log);
+            }
             try
             {
-                string target = Path.GetFullPath(Path.Combine(outDir, relativePath));
-                string root = Path.GetFullPath(outDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
-                // Names come from the image. Don't let them (e.g. with "..") point outside of the output folder.
-                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new InvalidDataException("The path \"" + relativePath + "\" points outside of the output folder.");
-                }
-
-                // A folder on the way to the target exists as a file: replace it with -Force, otherwise skip
-                string blocking = GetBlockingFile(root, Path.GetDirectoryName(target));
-                if (blocking != null)
-                {
-                    if (!force)
-                    {
-                        // One warning per blocking file, not one for every file that would be extracted below it
-                        if (BlockingFiles.Add(blocking))
-                        {
-                            Log.Warning("Skipped the files in \"" + blocking.Substring(root.Length) + "\": a file with this name already exists. Use -Force to replace it with a folder.");
-                        }
-                        return null;
-                    }
-                    File.Delete(blocking);
-                }
-                // The other way round a folder is never deleted, not even with -Force: it could contain anything.
-                if (Directory.Exists(target))
-                {
-                    Log.Warning("Skipped \"" + relativePath + "\": a folder with this name already exists. It is not replaced, not even with -Force.");
-                    return null;
-                }
-
-                return entry.WriteFile(stream, target, force);
-            }
-            catch (FileAlreadyExistsException)
-            {
-                Log.Warning("Skipped \"" + relativePath + "\": the file already exists. Use -Force to overwrite it.");
+                return exporter.Export(entry, stream, relativePath);
             }
             catch (Exception e)
             {

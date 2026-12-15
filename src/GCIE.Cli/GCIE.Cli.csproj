@@ -30,7 +30,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Compile Include="..\GCIE.Core\**\*.cs" Exclude="..\GCIE.Core\obj\**;..\GCIE.Core\bin\**" />
+    <Compile Include="..\GCIE.Core\**\*.cs" Exclude="..\GCIE.Core\obj\**;..\GCIE.Core\bin\**;..\GCIE.Core\PowerShell\**" />
     <Compile Include="*.cs" />
   </ItemGroup>
 

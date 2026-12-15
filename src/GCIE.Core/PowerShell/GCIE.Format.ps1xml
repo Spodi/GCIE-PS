@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Default display of the objects of the GCIE module -->
+<Configuration>
+  <ViewDefinitions>
+    <!-- Files of an image (Get-GCFile). Also applies to TGC files, as GC.TGC derives from GC.FileEntry. -->
+    <View>
+      <Name>GC.FileEntry</Name>
+      <ViewSelectedBy>
+        <TypeName>GC.FileEntry</TypeName>
+      </ViewSelectedBy>
+      <TableControl>
+        <TableHeaders>
+          <TableColumnHeader>
+            <Label>FileOffset</Label>
+            <Alignment>Right</Alignment>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>Size</Label>
+            <Alignment>Right</Alignment>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>FullName</Label>
+          </TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem>
+                <PropertyName>FileOffset</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>Size</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>FullName</PropertyName>
+              </TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+    <!-- Results of Test-N64Rom: one Match line per list, like the output of the program GCIE -->
+    <View>
+      <Name>GCIE.RomCheckResult</Name>
+      <ViewSelectedBy>
+        <TypeName>GCIE.RomCheckResult</TypeName>
+      </ViewSelectedBy>
+      <ListControl>
+        <ListEntries>
+          <ListEntry>
+            <ListItems>
+              <ListItem>
+                <PropertyName>Name</PropertyName>
+              </ListItem>
+              <ListItem>
+                <PropertyName>Path</PropertyName>
+              </ListItem>
+              <ListItem>
+                <PropertyName>SHA1</PropertyName>
+              </ListItem>
+              <ListItem>
+                <PropertyName>N64_Header</PropertyName>
+              </ListItem>
+              <ListItem>
+                <Label>Match</Label>
+                <ScriptBlock>
+                  if ($_.Matches.Count -gt 0) { ($_.Matches | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine }
+                  elseif ($_.ListAvailable) { '(not in any list)' }
+                  else { '(no list available)' }
+                </ScriptBlock>
+              </ListItem>
+            </ListItems>
+          </ListEntry>
+        </ListEntries>
+      </ListControl>
+    </View>
+  </ViewDefinitions>
+</Configuration>

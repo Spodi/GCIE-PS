@@ -18,7 +18,7 @@ The archives are available on the [releases page](https://github.com/Spodi/GCIE-
 
 The portable archive is considerably smaller, but requires an installed .NET Runtime. GCIE is started with the included script (`./GCIE`) or with `dotnet GCIE.dll`.
 
-The PowerShell archive does not contain the program, but the library `GCIE.Core.dll` for use in PowerShell scripts (see [Using GCIE.Core.dll in PowerShell](#using-gciecoredll-in-powershell)).
+The PowerShell archive does not contain the program, but the PowerShell module `GCIE` and example scripts (see [PowerShell module](#powershell-module)).
 
 > [!NOTE]
 > macOS may block programs downloaded from the internet. In this case, remove the quarantine attribute in the extracted folder:
@@ -112,15 +112,33 @@ $files = ./GCIE game.iso -ListFiles JsonLines | ConvertFrom-Json
 $files | Where-Object Size -gt 1MB | Sort-Object Size
 ```
 
-## Using GCIE.Core.dll in PowerShell
-`GCIE.Core.dll` from the PowerShell archive contains the classes on which GCIE is based. It can be used in Windows PowerShell 5.1 and in PowerShell 7 on all platforms.
+## PowerShell module
+The PowerShell archive contains the module `GCIE` for Windows PowerShell 5.1 and PowerShell 7 on all platforms. It provides the functions of the program as cmdlets that return objects, for use in scripts and pipelines.
+
+To use it, import the folder `GCIE` from the archive, or copy it into one of the folders listed in `$env:PSModulePath` and import it by name:
 ```powershell
-Add-Type -Path .\GCIE.Core.dll
-$disc = [GC.Disc]::new("$PWD\game.iso")
-$disc.Header.GameName
-$disc.GetAllEntries() | Where-Object Name -like '*.n64' | Select-Object FullName, Size, FileOffset
+Import-Module ./GCIE
 ```
-Note that .NET methods resolve relative paths against the working directory of the process, not against the current PowerShell location. Full paths are therefore recommended.
+
+| Cmdlet | Description |
+|---|---|
+| `Get-GCImage` | Reads a disc image or TGC file: header and file system. |
+| `Get-GCFile` | Lists the files of an image, including TGC files and their contents. `-Filter` takes a wildcard pattern for the full path. |
+| `Export-GCFile` | Extracts files from `Get-GCFile`, with the folder structure of the image. A TGC file that is passed in is written as a file. |
+| `Export-GCN64Rom` | Extracts the N64 ROMs contained in GameCube releases and names them by game and region, like the default extraction of GCIE. |
+| `Get-N64RomHeader` | Reads the header of an N64 ROM. |
+| `Test-N64Rom` | Verifies N64 ROMs against the lists of supported ROMs. |
+| `Update-N64RomList` | Updates the cached lists of supported ROMs. |
+
+Paths are resolved relative to the current PowerShell location. The cmdlets accept files from the pipeline, for example from `Get-ChildItem`. Examples:
+```powershell
+Get-GCFile game.iso -Filter '*.thp' | Export-GCFile -Destination videos
+Export-GCN64Rom game.iso -Destination roms | Test-N64Rom
+Get-ChildItem *.iso | Get-GCFile | Where-Object Size -gt 10MB
+```
+The folder `examples` in the archive contains complete scripts: extracting and verifying ROMs (`Export-Roms.ps1`), searching several images (`Find-Files.ps1`), saving the file list as CSV (`Export-FileList.ps1`) and verifying all ROMs in a folder (`Test-RomFolder.ps1`).
+
+The classes on which the cmdlets are based (for example `[GC.Disc]` and `[N64.RomHeader]`) can also be used directly. Note that .NET methods resolve relative paths against the working directory of the process, not against the current PowerShell location, so pass full paths there.
 
 ## Building from source
 Requirements: PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/download). All archives can be built on any platform. However, the Linux and macOS archives should be built on Linux or macOS, as Windows cannot mark the program as executable.

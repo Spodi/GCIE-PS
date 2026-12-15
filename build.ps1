@@ -11,7 +11,7 @@ Variants (each one is an archive in -OutputPath):
 - Windows:       GCIE-<version>-win.zip                    .NET Framework 4.8, which comes with Windows 10 and 11.
 - SelfContained: GCIE-<version>-<runtime>.tar.gz           Linux and macOS with .NET 10 inside (one archive per -RuntimeIdentifier).
 - Portable:      GCIE-<version>-portable-net10.tar.gz      Needs an installed .NET 10 runtime (or newer), runs on every platform.
-- PowerShell:    GCIE-<version>-PowerShell.zip             GCIE.Core.dll for Windows PowerShell 5.1 and PowerShell 7.
+- PowerShell:    GCIE-<version>-PowerShell.zip             PowerShell module GCIE (Windows PowerShell 5.1 and PowerShell 7) with examples.
 
 Every archive contains LICENSE and README.md. SHA256SUMS.txt lists the hashes of all archives.
 
@@ -145,9 +145,21 @@ if ('Portable' -in $Variant) {
 }
 
 if ('PowerShell' -in $Variant) {
+    # The archive contains the module folder GCIE (can be copied into a module path or loaded with Import-Module ./GCIE),
+    # the examples and the documents.
     $folder = Join-Path $stage 'powershell'
+    $module = Join-Path $folder 'GCIE'
     # netstandard2.0: the same DLL for Windows PowerShell 5.1 (.NET Framework) and PowerShell 7 (.NET) on every platform
-    Publish-Project $library $folder @() -Command 'build'
+    Invoke-DotNet @('build', $library, '-c', $Configuration, '-o', $module, '-p:ContinuousIntegrationBuild=true', '--nologo')
+    Get-ChildItem -LiteralPath $module -File | Where-Object Name -NE 'GCIE.Core.dll' | Remove-Item
+    $source = Join-Path $PSScriptRoot 'src/GCIE.Core/PowerShell'
+    Copy-Item -LiteralPath (Join-Path $source 'GCIE.Format.ps1xml') -Destination $module
+    # The manifest gets the version of the build
+    $manifest = [System.IO.File]::ReadAllText((Join-Path $source 'GCIE.psd1'))
+    $manifest = $manifest -replace "ModuleVersion(\s*)= '0\.0\.0'", "ModuleVersion`$1= '$version'"
+    [System.IO.File]::WriteAllText((Join-Path $module 'GCIE.psd1'), $manifest, [System.Text.UTF8Encoding]::new($false))
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'examples') -Destination $folder -Recurse
+    Copy-Item -LiteralPath $docs -Destination $folder
     Compress-Folder $folder "GCIE-$version-PowerShell" 'zip'
 }
 

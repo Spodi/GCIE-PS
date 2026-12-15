@@ -5,7 +5,7 @@ Smoke test of a release archive of build.ps1 on the current system.
 .DESCRIPTION
 Unpacks the archive and builds a small test image with mkimg.py (needs Python 3).
 - Program archives: runs GCIE in all modes (images, N64 ROMs, several files, stdin, lists, -Extract).
-- PowerShell archive: loads GCIE.Core.dll in PowerShell 7, on Windows also in Windows PowerShell 5.1.
+- PowerShell archive: tests the module GCIE and the examples (Test-Module.ps1) in PowerShell 7, on Windows also in Windows PowerShell 5.1.
 Needs PowerShell 7. Used by .github/workflows/build.yml, but works locally, too.
 Exit code: 0 if all checks passed, 1 otherwise.
 
@@ -83,26 +83,23 @@ try {
     $image = Join-Path $images 'test.gcm'
     $standalone = Join-Path $images 'standalone.tgc'
 
-    if (Test-Path -LiteralPath (Join-Path $bin 'GCIE.Core.dll')) {
-        # --- PowerShell archive: GCIE.Core.dll ---
-        $dll = Join-Path $bin 'GCIE.Core.dll'
-        $moduleTest = @"
-`$ErrorActionPreference = 'Stop'
-Add-Type -LiteralPath '$($dll -replace "'", "''")'
-`$disc = [GC.Disc]::new('$($image -replace "'", "''")')
-`$all = `$disc.GetAllEntries()
-`$rom = `$all | Where-Object Name -eq 'zlp_f.n64'
-`$japanese = @(`$all | Where-Object FullName -eq '/ファイル/日本語.txt').Count
-"`$(`$all.Count)|`$(`$rom.FullName)|`$(`$rom.GetParentFile().Name)|`$(`$disc.Header.GameCode.Region)|`$japanese"
-"@
-        $expectedModule = '14|/tgc/zelda.tgc/zlp_f.n64|zelda.tgc|Europe_P|1'
-        $result = & pwsh -NoProfile -Command $moduleTest
-        Assert ($LASTEXITCODE -eq 0 -and $result -eq $expectedModule) "GCIE.Core.dll in PowerShell 7: $result"
+    if (Test-Path -LiteralPath (Join-Path $bin 'GCIE/GCIE.psd1')) {
+        # --- PowerShell archive: module and examples, in PowerShell 7 and on Windows also in Windows PowerShell 5.1 ---
+        $hosts = @('pwsh')
         if ($IsWindows) {
-            # The script is passed encoded, so the Japanese file name survives the command line of Windows PowerShell
-            $encoded = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($moduleTest))
-            $result = & powershell.exe -NoProfile -ExecutionPolicy Bypass -EncodedCommand $encoded
-            Assert ($LASTEXITCODE -eq 0 -and $result -eq $expectedModule) "GCIE.Core.dll in Windows PowerShell 5.1: $result"
+            $hosts += 'powershell.exe'
+        }
+        foreach ($shell in $hosts) {
+            $moduleWork = Join-Path $work "module-$shell"
+            [void](New-Item -ItemType Directory -Path $moduleWork)
+            $output = & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'Test-Module.ps1') -ArchiveRoot $bin -ImageFolder $images -WorkFolder $moduleWork
+            $code = $LASTEXITCODE
+            foreach ($line in $output) {
+                if ($line -like 'PASS*') { Write-Host $line -ForegroundColor Green }
+                elseif ($line -like 'FAIL*') { Write-Host $line -ForegroundColor Red }
+                else { Write-Host "      $line" -ForegroundColor DarkGray }
+            }
+            Assert ($code -eq 0) "Module tests in $shell"
         }
     }
     else {
