@@ -143,6 +143,8 @@ The folder `examples` in the archive contains complete scripts: extracting and v
 
 The classes on which the cmdlets are based (for example `[GC.Disc]` and `[N64.RomHeader]`) can also be used directly. Note that .NET methods resolve relative paths against the working directory of the process, not against the current PowerShell location, so pass full paths there.
 
+The library of the module, `GCIE.Core.dll`, can also be used in other .NET programs (see [Using GCIE.Core in .NET projects](docs/Library.md)).
+
 ## Building from source
 Requirements: PowerShell 7 and the [.NET 10 SDK](https://dotnet.microsoft.com/download). The PowerShell archive also requires the module `Microsoft.PowerShell.PlatyPS` 1.0 or later, which converts the help in `docs/GCIE` for `Get-Help` (`Install-PSResource Microsoft.PowerShell.PlatyPS`). All archives can be built on any platform. However, the Linux and macOS archives should be built on Linux or macOS, as Windows cannot mark the program as executable.
 ```

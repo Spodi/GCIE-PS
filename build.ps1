@@ -152,7 +152,8 @@ if ('PowerShell' -in $Variant) {
     $module = Join-Path $folder 'GCIE'
     # netstandard2.0: the same DLL for Windows PowerShell 5.1 (.NET Framework) and PowerShell 7 (.NET) on every platform
     Invoke-DotNet @('build', $library, '-c', $Configuration, '-o', $module, '-p:ContinuousIntegrationBuild=true', '--nologo')
-    Get-ChildItem -LiteralPath $module -File | Where-Object Name -NE 'GCIE.Core.dll' | Remove-Item
+    # GCIE.Core.xml: documentation comments for IntelliSense, for programs that reference the library (docs/Library.md)
+    Get-ChildItem -LiteralPath $module -File | Where-Object Name -NotIn 'GCIE.Core.dll', 'GCIE.Core.xml' | Remove-Item
     $source = Join-Path $PSScriptRoot 'src/GCIE.Core/PowerShell'
     Copy-Item -LiteralPath (Join-Path $source 'GCIE.Format.ps1xml') -Destination $module
     # Help for Get-Help: converted from the Markdown files in docs/GCIE with platyPS. Get-Help looks for it in a folder
