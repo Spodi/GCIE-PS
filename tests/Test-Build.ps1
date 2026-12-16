@@ -147,8 +147,21 @@ try {
         $r = Invoke-Program $gcie (@($romPaths) + @('-NoPause', '-NoUpdate', '-JsonLines'))
         Assert ($r.ExitCode -eq 0 -and (ConvertFrom-JsonLines $r.Out).Count -eq 3) 'Three ROMs as arguments: three results'
 
-        $r = Invoke-Program $gcie @('-NoUpdate', '-JsonLines') -InputLines (@($romPaths[0], '', "`"$($romPaths[1])`""))
+        $r = Invoke-Program $gcie @('-', '-NoUpdate', '-JsonLines') -InputLines (@($romPaths[0], '', "`"$($romPaths[1])`""))
         Assert ($r.ExitCode -eq 0 -and (ConvertFrom-JsonLines $r.Out).Count -eq 2) 'Two ROMs from stdin (with an empty line and quotes): two results'
+
+        # "-" stands for the paths from stdin at its position: argument, stdin, argument
+        $r = Invoke-Program $gcie @($romPaths[2], '-', $romPaths[0], '-NoUpdate', '-JsonLines') -InputLines @($romPaths[1])
+        $names = @((ConvertFrom-JsonLines $r.Out).Name)
+        $expected = @($romPaths[2], $romPaths[1], $romPaths[0] | ForEach-Object { [System.IO.Path]::GetFileName($_) })
+        Assert ($r.ExitCode -eq 0 -and ($names -join ',') -eq ($expected -join ',')) "Arguments and - mixed: in the given order ($($names -join ', '))"
+
+        # Without "-", a redirected stdin is not read
+        $r = Invoke-Program $gcie @() -InputLines @($romPaths[0])
+        Assert ($r.ExitCode -eq 1 -and ($r.Err -join ' ') -like '*pass - as file*') 'Redirected stdin without -: not read, hint shown'
+
+        $r = Invoke-Program $gcie @('-', '-', '-NoPause') -InputLines @($romPaths[0])
+        Assert ($r.ExitCode -eq 1 -and ($r.Err -join ' ') -like '*only be given once*') '- given twice: rejected'
 
         $junk = Join-Path $work 'junk.bin'
         [System.IO.File]::WriteAllBytes($junk, [byte[]](1..100))

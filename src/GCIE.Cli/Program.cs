@@ -22,7 +22,7 @@ namespace GCIE.Cli
 Extracts or lists files from uncompressed GameCube images (gcm/iso) and standalone .tgc files,
 and verifies N64 ROMs against the lists of supported ROMs of the Harbour Masters ports.
 Each file is handled by its content: from images the supported OoT, MQ and MM ROMs are extracted
-and verified, N64 ROMs are verified. Without files the paths are read from stdin, one per line.
+and verified, N64 ROMs are verified. With - as file, the paths are read from stdin, one per line.
 
 Usage:
   GCIE [-FileIn] <file> [<file> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
@@ -59,7 +59,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
         private static int Main(string[] args)
         {
             ConsoleUtil.RegisterEncodings();
-            if (!ParseArguments(args, out bool readStdin))
+            if (!ParseArguments(args))
             {
                 return 1;
             }
@@ -68,9 +68,13 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
             int exitCode;
             try
             {
-                if (readStdin)
+                int stdinIndex = files.IndexOf(StdinName);
+                if (stdinIndex >= 0)
                 {
-                    files = ConsoleUtil.ReadInputPaths();
+                    // "-" stands for the paths from stdin, at its position among the other files
+                    List<string> fromStdin = ConsoleUtil.ReadInputPaths();
+                    files.RemoveAt(stdinIndex);
+                    files.InsertRange(stdinIndex, fromStdin);
                     if (files.Count == 0)
                     {
                         Log.Error("No files given: the standard input contains no paths.");
@@ -102,9 +106,11 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
             return exitCode;
         }
 
-        private static bool ParseArguments(string[] args, out bool readStdin)
+        // A file argument that stands for the paths from stdin (a file named "-" can be given as "./-")
+        private const string StdinName = "-";
+
+        private static bool ParseArguments(string[] args)
         {
-            readStdin = false;
             ArgParser parser = new ArgParser()
                 .Add("FileIn", ParamKind.List)
                 .Add("Extract", ParamKind.Value)
@@ -169,17 +175,20 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 {
                     throw new ArgumentException("-Extract and -ListFiles only accept a single file.");
                 }
+                if (files.Count(f => f == StdinName) > 1)
+                {
+                    throw new ArgumentException("- (the paths from standard input) can only be given once.");
+                }
                 if (files.Count == 0)
                 {
-                    if (Console.IsInputRedirected)
+                    // Paths are only read from stdin with "-". A redirected stdin alone could also be an accident (e.g. a
+                    // script that redirects it for other reasons), so it is not read without being asked for.
+                    string stdinHint = Console.IsInputRedirected
+                        ? " To read the paths from standard input, pass - as file (... | GCIE -)."
+                        : "";
+                    if (args.Length > 0 || Console.IsInputRedirected)
                     {
-                        // The paths come from stdin (e.g. "dir /b /s *.z64 | GCIE"), read in Main
-                        readStdin = true;
-                        return true;
-                    }
-                    if (args.Length > 0)
-                    {
-                        throw new ArgumentException("Missing the file to read (-FileIn).");
+                        throw new ArgumentException("Missing the file to read (-FileIn)." + stdinHint);
                     }
                     // Started without anything (e.g. by double click): ask for the file, like PowerShell does for a mandatory parameter
                     Console.WriteLine(Usage);

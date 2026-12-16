@@ -69,7 +69,7 @@ Parameter names are case-insensitive and may be abbreviated as long as they rema
 
 | Parameter | Description |
 |---|---|
-| `-FileIn <file> [<file> ...]` | One or more GameCube disc images (uncompressed GCM/ISO), standalone TGC files or N64 ROMs. The parameter name is optional. Without files, the paths are read from standard input (see [Reading paths from standard input](#reading-paths-from-standard-input)). If GCIE is started without any parameters, it prompts for a file. |
+| `-FileIn <file> [<file> ...]` | One or more GameCube disc images (uncompressed GCM/ISO), standalone TGC files or N64 ROMs. The parameter name is optional. `-` stands for the paths from standard input (see [Reading paths from standard input](#reading-paths-from-standard-input)). If GCIE is started without any parameters, it prompts for a file. |
 | `-Extract <regex>` | Extracts all files whose full path matches the regular expression (case-insensitive). The folder structure of the image is recreated in the output folder. The contents of a TGC file are written to a folder with the name of the TGC file. N64 ROMs receive the extension that is common for their byte order (see [ROM file extensions](#rom-file-extensions)). Accepts a single image only. |
 | `-ListFiles <Text\|Json\|JsonLines>` | Lists all files in the image instead of extracting them, including TGC files and their contents. `Text` and `Json` save the list as `FileList.txt` or `FileList.json` in the output folder. `JsonLines` writes one JSON object per file to standard output (see [Processing the output](#processing-the-output)). Accepts a single image only. |
 | `-TGCAsFile` | Extracts matching TGC files as files instead of skipping them. Their contents are not extracted. Without this switch, a matching TGC file is skipped and only its contents are matched. TGC files are always read, including nested ones. Only available with `-Extract`. |
@@ -93,13 +93,15 @@ Exit codes:
 The N64 community uses the file extension to indicate the byte order of a ROM: `.z64` for big-endian, `.v64` for byte-swapped and `.n64` for word-swapped ROMs. The ROMs on the GameCube discs are big-endian but are named `.n64` there. GCIE therefore saves every extracted ROM with the extension that matches its byte order. ROMs with an unknown byte order keep their extension. Each renamed file is reported with a short note.
 
 ## Reading paths from standard input
-If no files are specified, GCIE reads the paths from standard input, one per line. Empty lines are ignored, and quotes around a path are removed. This is useful for processing the results of a file search:
+If `-` is specified as a file, GCIE reads the paths from standard input, one per line. Empty lines are ignored, and quotes around a path are removed. This is useful for processing the results of a file search:
 ```
-find ~/roms -name '*.z64' | ./GCIE                                # Linux, macOS
-dir /b /s C:\roms\*.z64 | GCIE                                    # Windows Command Prompt
-(Get-ChildItem C:\roms -Recurse -Filter *.z64).FullName | ./GCIE  # PowerShell
-GCIE < list.txt                                                   # Paths from a text file
+find ~/roms -name '*.z64' | ./GCIE -                                # Linux, macOS
+dir /b /s C:\roms\*.z64 | GCIE -                                    # Windows Command Prompt
+(Get-ChildItem C:\roms -Recurse -Filter *.z64).FullName | ./GCIE -  # PowerShell
+GCIE - < list.txt                                                   # Paths from a text file
 ```
+The paths from standard input are processed at the position of `-`, so they can be combined with other files (for example `GCIE game.iso - extra.z64`). Standard input is only read if `-` is specified. To process a file that is named `-`, specify it as `./-` or with its full path.
+
 The paths must be complete, or relative to the current folder. In PowerShell, pass `.FullName` as shown, as Windows PowerShell 5.1 may otherwise pass file names without their folder.
 
 Standard input is read as UTF-8 if it is valid UTF-8, otherwise in the encoding of the console. This covers PowerShell 7, the Windows Command Prompt and Linux and macOS. Two cases require attention on Windows:
