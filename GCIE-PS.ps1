@@ -119,7 +119,22 @@ begin {
         do {
             # Checked before passing on: whatever arrives after this is picked up by the next round
             $done = $Check.Handle.IsCompleted
-            while ($next.Output -lt $Check.Output.Count) { $Check.Output[$next.Output]; $next.Output++ }
+            while ($next.Output -lt $Check.Output.Count) {
+                $result = $Check.Output[$next.Output]
+                # The header was created in the check runspace. Methods of PowerShell classes run in the runspace that created
+                # the object, so formatting it here (ToString()) can deadlock while the check waits for the next ROM.
+                # The header is read again in this runspace instead (only 64 bytes).
+                if ($result.N64_Header) {
+                    try { $result.N64_Header = [N64.RomHeader]::Read([System.IO.Path]::Combine($result.Path, $result.Name)) }
+                    catch {
+                        Write-Error "Error while reading the N64 ROM `"$($result.Name)`": $(Get-InnerMessage $_)"
+                        $result.N64_Header = $null
+                        $script:partialError = $true
+                    }
+                }
+                $result
+                $next.Output++
+            }
             while ($next.Verbose -lt $streams.Verbose.Count) { Write-Verbose $streams.Verbose[$next.Verbose].Message; $next.Verbose++ }
             while ($next.Warning -lt $streams.Warning.Count) { Write-Warning $streams.Warning[$next.Warning].Message; $next.Warning++ }
             while ($next.Error -lt $streams.Error.Count) {
