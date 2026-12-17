@@ -4,7 +4,7 @@ Smoke test of a release archive of build.ps1 on the current system.
 
 .DESCRIPTION
 Unpacks the archive and builds a small test image with mkimg.py (needs Python 3).
-- Program archives: runs GCIE in all modes (images, N64 ROMs, several files, stdin, lists, -Extract).
+- Program archives: runs GCIE in all modes (images, N64 ROMs, several files, stdin, lists, -Extract, -LiteralExtract).
 - PowerShell archive: tests the module GCIE and the examples (Test-Module.ps1) in PowerShell 7, on Windows also in Windows PowerShell 5.1.
 Needs PowerShell 7. Used by .github/workflows/build.yml, but works locally, too.
 Exit code: 0 if all checks passed, 1 otherwise.
@@ -239,6 +239,47 @@ try {
 
         $r = Invoke-Program $gcie @($image, '-Extract', 'nothing-matches-this', '-NoPause', '-NoUpdate', '-Destination', $out3)
         Assert ($r.ExitCode -eq 1) '-Extract without a match: exit code 1'
+
+        # -LiteralExtract: exact paths, with or without the leading /, also with \ as separator
+        $out8 = Join-Path $work 'out8'
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', '/tgc/zelda.tgc/sub/a.bin', 'tgc\Nested.TGC\x.txt', '-NoPause', '-NoUpdate', '-Destination', $out8)
+        Assert ($r.ExitCode -eq 0 -and (Test-Path -LiteralPath (Join-Path $out8 'tgc/zelda.tgc/sub/a.bin')) -and
+            (Test-Path -LiteralPath (Join-Path $out8 'tgc/Nested.TGC/x.txt')) -and @(Get-ChildItem -LiteralPath $out8 -Recurse -File).Count -eq 2) '-LiteralExtract: two paths, both extracted'
+
+        # A file name alone is not found (not in the root), the full path is suggested. Exit code 1 if nothing was found.
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', 'zlp_f.n64', '-NoPause', '-NoUpdate', '-Destination', (Join-Path $work 'out9'))
+        Assert ($r.ExitCode -eq 1 -and ($r.Err -join ' ') -like '*Not found in the image: "/zlp_f.n64". Did you mean "/tgc/zelda.tgc/zlp_f.n64"?*') '-LiteralExtract: missing path, full path suggested, exit code 1'
+
+        # A leading ./ (or .\) is removed
+        $out13 = Join-Path $work 'out13'
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', './opening.bnr', '.\tgc\zelda.tgc\sub\a.bin', '-NoPause', '-NoUpdate', '-Destination', $out13)
+        Assert ($r.ExitCode -eq 0 -and @(Get-ChildItem -LiteralPath $out13 -Recurse -File).Count -eq 2) '-LiteralExtract: leading ./ and .\ removed'
+
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', '/opening.bnr', '/missing.bin', '-NoPause', '-NoUpdate', '-Destination', (Join-Path $work 'out10'))
+        Assert ($r.ExitCode -eq 2 -and (Test-Path -LiteralPath (Join-Path $work 'out10/opening.bnr'))) '-LiteralExtract: one found, one missing: exit code 2'
+
+        # From stdin: filtered JSON Lines of -ListFiles
+        $lines = @((Invoke-Program $gcie @($image, '-ListFiles', 'JsonLines')).Out | Where-Object { $_ -match 'a\.bin|x\.txt' })
+        $out11 = Join-Path $work 'out11'
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', '-', '-NoUpdate', '-Destination', $out11) -InputLines $lines
+        Assert ($r.ExitCode -eq 0 -and @(Get-ChildItem -LiteralPath $out11 -Recurse -File).Count -eq 2) '-LiteralExtract -: JSON Lines of -ListFiles from stdin'
+
+        # From stdin: FileList.json (a JSON array with all entries). Listed TGCs are extracted as files, so the listed files
+        # inside of them are not: 6 files (opening.bnr, zelda.tgc, Nested.TGC, broken.tgc, the Japanese file, the MM ROM).
+        $outList = Join-Path $work 'outList'
+        [void](Invoke-Program $gcie @($image, '-ListFiles', 'Json', '-Destination', $outList))
+        $json = @(Get-Content -LiteralPath (Join-Path $outList 'FileList.json') -Encoding UTF8)
+        $out12 = Join-Path $work 'out12'
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', '-', '-NoUpdate', '-Destination', $out12) -InputLines $json
+        $count = @(Get-ChildItem -LiteralPath $out12 -Recurse -File).Count
+        Assert ($r.ExitCode -eq 0 -and $count -eq 6 -and (Test-Path -LiteralPath (Join-Path $out12 'tgc/zelda.tgc') -PathType Leaf) -and
+            @($r.Out | Where-Object { $_ -like '*"/tgc/zelda.tgc" is in the list, so it is extracted as a file, and 2 listed files inside of it are not extracted*' }).Count -eq 1) "-LiteralExtract -: FileList.json from stdin, listed TGCs as files ($count files)"
+
+        $r = Invoke-Program $gcie @($image, '-LiteralExtract', '/opening.bnr', '-Extract', '.', '-NoPause')
+        Assert ($r.ExitCode -eq 1 -and ($r.Err -join ' ') -like '*can''t be used together*') '-LiteralExtract with -Extract: rejected'
+
+        $r = Invoke-Program $gcie @('-', '-LiteralExtract', '-', '-NoPause') -InputLines @($image)
+        Assert ($r.ExitCode -eq 1 -and ($r.Err -join ' ') -like '*only be given once*') '- for the file and for -LiteralExtract: rejected'
 
         # ROMs get the extension of their byte order, unknown ones keep their name
         $out7 = Join-Path $work 'out7'

@@ -344,6 +344,33 @@ namespace GCIE.Cli
         /// </summary>
         public static List<string> ReadInputPaths()
         {
+            return SplitLines(ReadInputText());
+        }
+
+        /// <summary>
+        /// Splits text into lines: empty lines are skipped, surrounding whitespace and quotes are removed.
+        /// </summary>
+        public static List<string> SplitLines(string text)
+        {
+            List<string> paths = new List<string>();
+            foreach (string line in text.TrimStart('\uFEFF').Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None))
+            {
+                string path = line.Trim();
+                if (path.Length >= 2 && path[0] == '"' && path[path.Length - 1] == '"')
+                {
+                    path = path.Substring(1, path.Length - 2);
+                }
+                if (path.Length > 0)
+                {
+                    paths.Add(path);
+                }
+            }
+            return paths;
+        }
+
+        /// <summary>The whole standard input as text (see ReadInputPaths for the encoding).</summary>
+        public static string ReadInputText()
+        {
             byte[] data;
             using (System.IO.Stream input = Console.OpenStandardInput())
             using (System.IO.MemoryStream buffer = new System.IO.MemoryStream())
@@ -360,20 +387,7 @@ namespace GCIE.Cli
             {
                 text = Console.InputEncoding.GetString(data);
             }
-            List<string> paths = new List<string>();
-            foreach (string line in text.TrimStart('﻿').Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None))
-            {
-                string path = line.Trim();
-                if (path.Length >= 2 && path[0] == '"' && path[path.Length - 1] == '"')
-                {
-                    path = path.Substring(1, path.Length - 2);
-                }
-                if (path.Length > 0)
-                {
-                    paths.Add(path);
-                }
-            }
-            return paths;
+            return text;
         }
 
     }

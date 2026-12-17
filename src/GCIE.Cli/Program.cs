@@ -23,11 +23,14 @@ Extracts or lists files from uncompressed GameCube images (gcm/iso) and standalo
 and verifies N64 ROMs against the lists of supported ROMs of the Harbour Masters ports.
 Each file is handled by its content: from images the supported OoT, MQ and MM ROMs are extracted
 and verified, N64 ROMs are verified. With - as file, the paths are read from stdin, one per line.
+-LiteralExtract takes full paths in the image (as listed by -ListFiles). With -, they are read from stdin:
+one per line, or the JSON / JSON Lines output of -ListFiles.
 
 Usage:
   GCIE [-FileIn] <file> [<file> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
   GCIE [-FileIn] <file> -ListFiles <Text|Json|JsonLines> [-Force] [-Destination <folder>]
   GCIE [-FileIn] <file> -Extract <regex> [-NoPause] [-NoUpdate] [-JsonLines] [-TGCAsFile] [-Force] [-Destination <folder>] [-Verbose]
+  GCIE [-FileIn] <file> -LiteralExtract <path> [<path> ...] [-NoPause] [-NoUpdate] [-JsonLines] [-Force] [-Destination <folder>] [-Verbose]
   GCIE -UpdateHashes [-Verbose]
 
 Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at least one file was processed.";
@@ -39,6 +42,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
 
         private static List<string> files;
         private static string extract;
+        private static List<string> literalExtract;
         private static string listFiles;
         private static bool noPause;
         private static bool noUpdate;
@@ -80,9 +84,30 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                         Log.Error("No files given: the standard input contains no paths.");
                         return 1;
                     }
-                    if ((extract != null || listFiles != null) && files.Count > 1)
+                    if ((extract != null || literalExtract != null || listFiles != null) && files.Count > 1)
                     {
-                        Log.Error("-Extract and -ListFiles only accept a single file.");
+                        Log.Error("-Extract, -LiteralExtract and -ListFiles only accept a single file.");
+                        return 1;
+                    }
+                }
+                int literalStdinIndex = literalExtract?.IndexOf(StdinName) ?? -1;
+                if (literalStdinIndex >= 0)
+                {
+                    List<string> fromStdin;
+                    try
+                    {
+                        fromStdin = ReadImagePathList(ConsoleUtil.ReadInputText());
+                    }
+                    catch (FormatException e)
+                    {
+                        Log.Error("Could not read the paths for -LiteralExtract from standard input: " + e.Message);
+                        return 1;
+                    }
+                    literalExtract.RemoveAt(literalStdinIndex);
+                    literalExtract.InsertRange(literalStdinIndex, fromStdin);
+                    if (literalExtract.Count == 0)
+                    {
+                        Log.Error("No paths given for -LiteralExtract: the standard input contains none.");
                         return 1;
                     }
                 }
@@ -114,6 +139,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
             ArgParser parser = new ArgParser()
                 .Add("FileIn", ParamKind.List)
                 .Add("Extract", ParamKind.Value)
+                .Add("LiteralExtract", ParamKind.List)
                 .Add("ListFiles", ParamKind.Value, "Text", "Json", "JsonLines")
                 .Add("NoPause", ParamKind.Switch)
                 .Add("NoUpdate", ParamKind.Switch)
@@ -139,6 +165,7 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 }
                 files = parser.GetList("FileIn").ToList();
                 extract = parser.Get("Extract");
+                literalExtract = parser.Has("LiteralExtract") ? parser.GetList("LiteralExtract").ToList() : null;
                 listFiles = parser.Get("ListFiles");
                 noPause = parser.Has("NoPause");
                 noUpdate = parser.Has("NoUpdate");
@@ -159,9 +186,9 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                     }
                     return true;
                 }
-                if (extract != null && listFiles != null)
+                if ((extract != null ? 1 : 0) + (literalExtract != null ? 1 : 0) + (listFiles != null ? 1 : 0) > 1)
                 {
-                    throw new ArgumentException("-Extract and -ListFiles can't be used together.");
+                    throw new ArgumentException("-Extract, -LiteralExtract and -ListFiles can't be used together.");
                 }
                 if (listFiles != null && (noPause || noUpdate || jsonLines))
                 {
@@ -171,13 +198,13 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 {
                     throw new ArgumentException("-TGCAsFile can only be used with -Extract.");
                 }
-                if ((extract != null || listFiles != null) && files.Count > 1)
+                if ((extract != null || literalExtract != null || listFiles != null) && files.Count > 1)
                 {
-                    throw new ArgumentException("-Extract and -ListFiles only accept a single file.");
+                    throw new ArgumentException("-Extract, -LiteralExtract and -ListFiles only accept a single file.");
                 }
-                if (files.Count(f => f == StdinName) > 1)
+                if (files.Count(f => f == StdinName) + (literalExtract?.Count(f => f == StdinName) ?? 0) > 1)
                 {
-                    throw new ArgumentException("- (the paths from standard input) can only be given once.");
+                    throw new ArgumentException("- (standard input) can only be given once.");
                 }
                 if (files.Count == 0)
                 {
@@ -416,6 +443,10 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 {
                     ExtractMatching(list, stream, outDir);
                 }
+                else if (literalExtract != null)
+                {
+                    ExtractLiteral(list, stream, outDir);
+                }
                 else
                 {
                     bool found = false;
@@ -626,6 +657,164 @@ Exit codes: 0 = no errors, 1 = no file could be processed, 2 = errors, but at le
                 // Nothing to extract
                 imageError = true;
             }
+        }
+
+        /// <summary>
+        /// -LiteralExtract: extracts the files with exactly these paths in the image (case is ignored, like -Extract).
+        /// A listed TGC is extracted as a file. Listed files inside of it are not extracted then, as the file and a folder
+        /// with the same name can't both be written (the same as -Extract with -TGCAsFile).
+        /// </summary>
+        private static void ExtractLiteral(List<FileEntry> list, Stream stream, string outDir)
+        {
+            ILookup<string, FileEntry> byPath = list.ToLookup(e => e.FullName, StringComparer.OrdinalIgnoreCase);
+            List<FileEntry> selected = new List<FileEntry>();
+            HashSet<FileEntry> seen = new HashSet<FileEntry>();
+            int missing = 0;
+            foreach (string given in literalExtract)
+            {
+                string path = NormalizeImagePath(given);
+                List<FileEntry> found = byPath[path].ToList();
+                if (found.Count == 0)
+                {
+                    missing++;
+                    Log.Warning(GetNotFoundMessage(path, list));
+                    continue;
+                }
+                // The same path given twice is extracted once
+                selected.AddRange(found.Where(seen.Add));
+            }
+
+            HashSet<FSEntry> tgcFiles = new HashSet<FSEntry>(selected.Where(e => e is TGC));
+            List<FileEntry> inside = selected.Where(e => IsInside(e, tgcFiles)).ToList();
+            selected = selected.Where(e => !IsInside(e, tgcFiles)).ToList();
+            foreach (IGrouping<FSEntry, FileEntry> group in inside.GroupBy(e => GetOutermost(e, tgcFiles)))
+            {
+                int count = group.Count();
+                Log.Info("\"" + group.Key.FullName + "\" is in the list, so it is extracted as a file, and " + count + " listed "
+                    + (count == 1 ? "file inside of it is" : "files inside of it are") + " not extracted. Remove it from the list to extract "
+                    + (count == 1 ? "it." : "them."));
+                foreach (FileEntry entry in group)
+                {
+                    Log.Verbose("Not extracted: \"" + entry.FullName + "\"");
+                }
+            }
+
+            if (missing > 0)
+            {
+                // Reported above. The files that were found are still extracted (exit code 2).
+                imageError = true;
+            }
+            if (selected.Count == 0)
+            {
+                Log.Error("None of the given paths was found in the image.");
+                imageError = true;
+                return;
+            }
+            foreach (FileEntry entry in selected)
+            {
+                AddExtractedFile(ExportEntry(entry, null, outDir, stream));
+            }
+        }
+
+        /// <summary>
+        /// A path in the image as given by the user: "/" as separator (also for "\"), always from the root. A leading "./"
+        /// is removed, so "./Force" works like "Force" (on Windows, "/Force" would be read as the parameter -Force).
+        /// </summary>
+        private static string NormalizeImagePath(string path)
+        {
+            path = path.Trim().Replace('\\', '/');
+            if (path.StartsWith("./", StringComparison.Ordinal))
+            {
+                path = path.Substring(2);
+            }
+            return path.StartsWith("/", StringComparison.Ordinal) ? path : "/" + path;
+        }
+
+        /// <summary>The warning for a path that is not in the image, with the paths of files that have the same name.</summary>
+        private static string GetNotFoundMessage(string path, List<FileEntry> list)
+        {
+            string name = path.Substring(path.LastIndexOf('/') + 1);
+            List<string> candidates = list.Where(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase))
+                .Select(e => "\"" + e.FullName + "\"").ToList();
+            string message = "Not found in the image: \"" + path + "\".";
+            const int maxShown = 5;
+            if (candidates.Count == 1)
+            {
+                message += " Did you mean " + candidates[0] + "? -LiteralExtract expects the full path in the image.";
+            }
+            else if (candidates.Count > 1)
+            {
+                message += " Files with this name: " + string.Join(", ", candidates.Take(maxShown))
+                    + (candidates.Count > maxShown ? " and " + (candidates.Count - maxShown) + " more" : "")
+                    + ". -LiteralExtract expects the full path in the image.";
+            }
+            return message;
+        }
+
+        /// <summary>
+        /// The paths for -LiteralExtract from standard input. By the first character: a JSON array (FileList.json of
+        /// -ListFiles Json), JSON Lines (-ListFiles JsonLines) or one path per line. From JSON the full path is taken
+        /// (FullName, or Path and Name as written by the PowerShell version).
+        /// </summary>
+        private static List<string> ReadImagePathList(string text)
+        {
+            string start = text.TrimStart('\uFEFF', ' ', '\t', '\r', '\n');
+            List<string> paths = new List<string>();
+            if (start.StartsWith("[", StringComparison.Ordinal))
+            {
+                if (!(ParseJson(start, "the JSON array") is List<object> items))
+                {
+                    throw new FormatException("the JSON array could not be read.");
+                }
+                for (int i = 0; i < items.Count; i++)
+                {
+                    paths.Add(GetImagePath(items[i], "entry " + (i + 1)));
+                }
+            }
+            else if (start.StartsWith("{", StringComparison.Ordinal))
+            {
+                string[] lines = start.Split(new[] { "\r\n", "\n", "\r" }, StringSplitOptions.None);
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (lines[i].Trim().Length > 0)
+                    {
+                        paths.Add(GetImagePath(ParseJson(lines[i], "line " + (i + 1)), "line " + (i + 1)));
+                    }
+                }
+            }
+            else
+            {
+                paths = ConsoleUtil.SplitLines(text);
+            }
+            return paths;
+        }
+
+        private static object ParseJson(string text, string where)
+        {
+            try
+            {
+                return Json.Parse(text);
+            }
+            catch (FormatException e)
+            {
+                throw new FormatException(where + ": " + e.Message);
+            }
+        }
+
+        private static string GetImagePath(object item, string where)
+        {
+            if (item is JsonObject obj)
+            {
+                if (obj["FullName"] is string fullName && fullName.Length > 0)
+                {
+                    return fullName;
+                }
+                if (obj["Path"] is string folder && obj["Name"] is string name)
+                {
+                    return folder.TrimEnd('/') + "/" + name;
+                }
+            }
+            throw new FormatException(where + " has no FullName (or Path and Name).");
         }
 
         /// <summary>The outermost of the given TGC files that contains the entry (at any depth), or null.</summary>
